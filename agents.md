@@ -1,21 +1,20 @@
 # AGENTS.md
 
-## Project goals
-Build a beginner-friendly cross-platform desktop app called BashoFlow for managing sumo tournaments.
+## Working style
 
-## Tech preferences
-- TypeScript
-- React
-- Tauri
-- Modular architecture
-- Local-first persistence
+- Keep the code beginner-friendly and readable
+- Prefer small React components and simple TypeScript helpers
+- Avoid unnecessary abstractions and major dependencies
+- Preserve a modular split between UI, domain logic, and storage
 
-## Coding preferences
-- Prefer simple, readable code
-- Avoid unnecessary abstractions
-- Keep components small and focused
-- Document setup clearly in README
-- Do not add major dependencies unless they are clearly justified
+## Product focus
 
-## Product scope
-Prioritize double-elimination tournament workflows for v1.
+- Prioritize double-elimination tournament workflows for v1
+- Optimize for local and regional sumo organizers using a GUI only
+- Favor clarity and speed over enterprise-style complexity
+
+## Editing guidance
+
+- Add comments only when they clarify non-obvious logic
+- Prefer local-first persistence
+- Keep README setup instructions current when tooling changes
