@@ -9,8 +9,7 @@ export function StandingsPanel({ placements }: StandingsPanelProps) {
     <div>
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Standings</p>
-          <h2>Current placement view</h2>
+          <h2>Standings</h2>
         </div>
       </div>
 

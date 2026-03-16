@@ -10,6 +10,8 @@ export type Competitor = {
   seed: number;
 };
 
+export type EliminationFormat = "double_elimination" | "triple_elimination";
+
 export type BracketState = {
   stageId: Id;
   database: Database;
@@ -22,6 +24,7 @@ export type Tournament = {
   date: string;
   location: string;
   division: string;
+  eliminationFormat: EliminationFormat;
   competitors: Competitor[];
   bracket: BracketState | null;
   createdAt: string;

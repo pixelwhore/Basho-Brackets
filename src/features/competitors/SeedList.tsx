@@ -11,8 +11,7 @@ export function SeedList({ competitors, onAutoSeed, onMove }: SeedListProps) {
     <div>
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Seeding</p>
-          <h2>Seed order</h2>
+          <h2>Seeding</h2>
         </div>
 
         <button type="button" className="button button-secondary" onClick={onAutoSeed}>

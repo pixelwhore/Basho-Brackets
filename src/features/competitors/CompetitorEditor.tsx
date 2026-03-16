@@ -24,8 +24,7 @@ export function CompetitorEditor({
     <div>
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Competitors</p>
-          <h2>Roster</h2>
+          <h2>Rishiki</h2>
         </div>
 
         <div className="inline-actions">

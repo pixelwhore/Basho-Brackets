@@ -17,6 +17,12 @@ export type BracketEngine = {
 
 export const bracketEngine: BracketEngine = {
   async createBracket(tournament) {
+    if (tournament.eliminationFormat === "triple_elimination") {
+      throw new Error(
+        "Triple-elimination bracket generation is not available yet. The current bracket library only supports single, double, and round-robin stages."
+      );
+    }
+
     const competitors = [...tournament.competitors].sort((left, right) => left.seed - right.seed);
 
     if (competitors.length < 2) {
@@ -53,7 +59,7 @@ export const bracketEngine: BracketEngine = {
     if (!tournament.bracket) {
       return {
         isReady: false,
-        message: "Add at least two competitors, adjust seeds, then generate the double-elimination bracket.",
+        message: `Add at least two competitors, adjust seeds, then generate the ${getFormatLabel(tournament)} bracket.`,
         groups: [],
         currentGroups: [],
         currentRoundIds: [],
@@ -145,6 +151,12 @@ function createManager() {
   const manager = new BracketsManager(storage);
 
   return { manager };
+}
+
+function getFormatLabel(tournament: Tournament) {
+  return tournament.eliminationFormat === "triple_elimination"
+    ? "triple-elimination"
+    : "double-elimination";
 }
 
 async function importBracket(database: Database) {

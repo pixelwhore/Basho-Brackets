@@ -9,6 +9,7 @@ export function createEmptyTournament(): Tournament {
     date: "",
     location: "",
     division: "",
+    eliminationFormat: "double_elimination",
     competitors: [],
     bracket: null,
     createdAt: now,

@@ -21,8 +21,7 @@ export function BracketOverview({
     <div>
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Bracket</p>
-          <h2>Double-elimination overview</h2>
+          <h2>Bracket</h2>
         </div>
 
         <button type="button" className="button button-secondary" onClick={onOpenPresentation}>

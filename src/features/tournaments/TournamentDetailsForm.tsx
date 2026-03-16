@@ -10,8 +10,7 @@ export function TournamentDetailsForm({ tournament, onChange }: TournamentDetail
     <div>
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Tournament</p>
-          <h2>Basho details</h2>
+          <h2>Basho Details</h2>
         </div>
       </div>
 
@@ -50,6 +49,22 @@ export function TournamentDetailsForm({ tournament, onChange }: TournamentDetail
             onChange={(event) => onChange({ division: event.target.value })}
             placeholder="Openweight"
           />
+        </label>
+
+        <label>
+          Bracket format
+          <select
+            value={tournament.eliminationFormat}
+            onChange={(event) =>
+              onChange({
+                eliminationFormat: event.target.value as Tournament["eliminationFormat"],
+                bracket: null
+              })
+            }
+          >
+            <option value="double_elimination">Double elimination</option>
+            <option value="triple_elimination">Triple elimination</option>
+          </select>
         </label>
       </div>
     </div>

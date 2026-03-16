@@ -305,8 +305,10 @@ export function App() {
       return;
     }
 
-    updateTournament(opened);
-    setSaveFileName(buildSuggestedFileName(opened));
+    const hydrated = hydrateTournament(opened);
+
+    updateTournament(hydrated);
+    setSaveFileName(buildSuggestedFileName(hydrated));
     setStatus(`Opened ${opened.name || "untitled tournament"}.`);
   }
 
@@ -319,7 +321,7 @@ export function App() {
     try {
       const next = await bracketEngine.createBracket(tournament);
       updateTournament(next);
-      setStatus("Double-elimination bracket generated. BYEs were placed automatically where needed.");
+      setStatus(`${getBracketFormatLabel(tournament)} bracket generated. BYEs were placed automatically where needed.`);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Unable to generate bracket.");
     }
@@ -457,10 +459,23 @@ function loadStoredTournament() {
   }
 
   try {
-    return JSON.parse(value) as Tournament;
+    return hydrateTournament(JSON.parse(value) as Tournament);
   } catch {
     return null;
   }
+}
+
+function hydrateTournament(tournament: Tournament): Tournament {
+  return {
+    ...tournament,
+    eliminationFormat: tournament.eliminationFormat ?? "double_elimination"
+  };
+}
+
+function getBracketFormatLabel(tournament: Tournament) {
+  return tournament.eliminationFormat === "triple_elimination"
+    ? "Triple-elimination"
+    : "Double-elimination";
 }
 
 function loadStoredSaveDirectory() {
