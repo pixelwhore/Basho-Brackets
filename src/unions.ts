@@ -5,16 +5,23 @@
 /**
  * The only supported types of stage.
  */
-export type StageType = 'round_robin' | 'single_elimination' | 'double_elimination';
+export type StageType = 'round_robin' | 'single_elimination' | 'double_elimination' | 'triple_elimination';
 
 /**
  * All the possible types of group in an elimination stage.
  * 
  * - `single_bracket` for single elimination.
  * - `winner_bracket` and `loser_bracket` for double elimination.
+ * - `winner_bracket`, `one_loss_bracket` and `two_loss_bracket` for triple elimination.
  * - `final_group` for both single and double elimination.
  */
-export type GroupType = 'single_bracket' | 'winner_bracket' | 'loser_bracket' | 'final_group';
+export type GroupType =
+    'single_bracket' |
+    'winner_bracket' |
+    'loser_bracket' |
+    'one_loss_bracket' |
+    'two_loss_bracket' |
+    'final_group';
 
 /**
  * The possible types for a double elimination stage's grand final.
