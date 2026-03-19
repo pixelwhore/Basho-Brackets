@@ -54,8 +54,8 @@ export function t<Scope extends keyof Locale, SubKey extends string & keyof Loca
 }
 
 export type ToI18nKey<S extends string> = S extends `${infer A}_${infer B}`
-    ? `${A}-${B}`
-    : never;
+    ? `${A}-${ToI18nKey<B>}`
+    : S;
 
 /**
  * Converts a type to a valid i18n key.
@@ -63,7 +63,7 @@ export type ToI18nKey<S extends string> = S extends `${infer A}_${infer B}`
  * @param key The key to convert.
  */
 export function toI18nKey<S extends `${string}_${string}`>(key: S): ToI18nKey<S> {
-    return key.replace('_', '-') as ToI18nKey<S>;
+    return key.split('_').join('-') as ToI18nKey<S>;
 }
 
 /**
@@ -81,6 +81,9 @@ export function getOriginHint(roundNumber: number, roundCount: number, skipFirst
 
         if (matchLocation === 'winner_bracket')
             return (position: number): string => t('origin-hint.seed', { position });
+
+        if (matchLocation === 'one_loss_bracket' || matchLocation === 'two_loss_bracket')
+            return undefined;
 
         if (matchLocation === 'loser_bracket' && skipFirstRound)
             return (position: number): string => t('origin-hint.seed', { position });
@@ -141,7 +144,10 @@ export function getMatchLabel(matchNumber: number, roundNumber?: number, roundCo
         return t('match-label.default', { matchNumber });
 
     const matchPrefix = matchLocation === 'winner_bracket' ? t('match-label.winner-bracket') :
-        matchLocation === 'loser_bracket' ? t('match-label.loser-bracket') : t('match-label.standard-bracket');
+        matchLocation === 'loser_bracket' ? t('match-label.loser-bracket') :
+            matchLocation === 'one_loss_bracket' ? t('match-label.one-loss-bracket') :
+                matchLocation === 'two_loss_bracket' ? t('match-label.two-loss-bracket') :
+                    t('match-label.standard-bracket');
 
     const inSemiFinalRound = roundNumber === roundCount - 1;
     const inFinalRound = roundNumber === roundCount;
@@ -225,6 +231,8 @@ export function getBracketName(stage: Stage, type: GroupType): string | undefine
     switch (type) {
         case 'winner_bracket':
         case 'loser_bracket':
+        case 'one_loss_bracket':
+        case 'two_loss_bracket':
             return t(`common.group-name-${toI18nKey(type)}`, { stage });
         default:
             return undefined;
@@ -253,4 +261,20 @@ export function getWinnerBracketRoundName({ roundNumber, roundCount }: RoundName
  */
 export function getLoserBracketRoundName({ roundNumber, roundCount }: RoundNameInfo, t: TFunction): string {
     return roundNumber === roundCount ? t('common.round-name-loser-bracket-final') : t('common.round-name-loser-bracket', { roundNumber });
+}
+
+// eslint-disable-next-line jsdoc/require-param
+/**
+ * Returns the name of a round in the one-loss bracket of a triple elimination stage.
+ */
+export function getOneLossBracketRoundName({ roundNumber, roundCount }: RoundNameInfo, t: TFunction): string {
+    return roundNumber === roundCount ? t('common.round-name-one-loss-bracket-final') : t('common.round-name-one-loss-bracket', { roundNumber });
+}
+
+// eslint-disable-next-line jsdoc/require-param
+/**
+ * Returns the name of a round in the two-loss bracket of a triple elimination stage.
+ */
+export function getTwoLossBracketRoundName({ roundNumber, roundCount }: RoundNameInfo, t: TFunction): string {
+    return roundNumber === roundCount ? t('common.round-name-two-loss-bracket-final') : t('common.round-name-two-loss-bracket', { roundNumber });
 }

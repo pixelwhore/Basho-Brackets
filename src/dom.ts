@@ -370,7 +370,11 @@ export function getBracketConnection(alwaysConnectFirstRound: boolean, roundNumb
     if (alwaysConnectFirstRound || roundNumber !== 2)
         return connection;
 
-    const upperBracket = matchLocation === 'single_bracket' || matchLocation === 'winner_bracket';
+    const upperBracket =
+        matchLocation === 'single_bracket' ||
+        matchLocation === 'winner_bracket' ||
+        matchLocation === 'one_loss_bracket' ||
+        matchLocation === 'two_loss_bracket';
 
     if (upperBracket && match.opponent1?.position === undefined && match.opponent2?.position === undefined)
         connection.connectPrevious = false;

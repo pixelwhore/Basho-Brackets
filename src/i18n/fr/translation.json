@@ -13,6 +13,8 @@
         "default": "Match {{matchNumber}}",
         "winner-bracket": "$t(abbreviations.winner-bracket)",
         "loser-bracket": "$t(abbreviations.loser-bracket)",
+        "one-loss-bracket": "$t(abbreviations.one-loss-bracket)",
+        "two-loss-bracket": "$t(abbreviations.two-loss-bracket)",
         "standard-bracket": "$t(abbreviations.match)",
         "standard-bracket-semi-final": "Semi {{matchNumber}}",
         "standard-bracket-final": "Finale",
@@ -40,6 +42,8 @@
         "seed": "#",
         "winner-bracket": "WB",
         "loser-bracket": "LB",
+        "one-loss-bracket": "1L",
+        "two-loss-bracket": "2L",
         "match": "M",
         "grand-final": "GF"
     },
@@ -96,12 +100,18 @@
         "group-name": "Groupe {{groupNumber}}",
         "group-name-winner-bracket": "Winner Bracket",
         "group-name-loser-bracket": "Loser Bracket",
+        "group-name-one-loss-bracket": "Bracket une defaite",
+        "group-name-two-loss-bracket": "Bracket deux defaites",
         "round-name": "Round {{roundNumber}}",
         "round-name-final": "Round final",
         "round-name-winner-bracket": "$t(abbreviations.winner-bracket) Round {{roundNumber}}",
         "round-name-winner-bracket-final": "$t(abbreviations.winner-bracket) Round final",
         "round-name-loser-bracket": "$t(abbreviations.loser-bracket) Round {{roundNumber}}",
-        "round-name-loser-bracket-final": "$t(abbreviations.loser-bracket) Round final"
+        "round-name-loser-bracket-final": "$t(abbreviations.loser-bracket) Round final",
+        "round-name-one-loss-bracket": "$t(abbreviations.one-loss-bracket) Round {{roundNumber}}",
+        "round-name-one-loss-bracket-final": "$t(abbreviations.one-loss-bracket) Round final",
+        "round-name-two-loss-bracket": "$t(abbreviations.two-loss-bracket) Round {{roundNumber}}",
+        "round-name-two-loss-bracket-final": "$t(abbreviations.two-loss-bracket) Round final"
     },
     "form-creator": {
         "stage-name-label": "Name your stage",

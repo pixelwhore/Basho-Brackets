@@ -187,6 +187,7 @@ export class BracketsViewer {
                 break;
             case 'single_elimination':
             case 'double_elimination':
+            case 'triple_elimination':
                 this.renderElimination(root, stage, matchesByGroup);
                 break;
             default:
@@ -254,8 +255,10 @@ export class BracketsViewer {
 
         if (stage.type === 'single_elimination')
             this.renderSingleElimination(container, matchesByGroup);
-        else
+        else if (stage.type === 'double_elimination')
             this.renderDoubleElimination(container, matchesByGroup);
+        else
+            this.renderTripleElimination(container, matchesByGroup);
 
         root.append(container);
     }
@@ -329,6 +332,27 @@ export class BracketsViewer {
             this.renderFinal(container, 'grand_final', grandFinalMatches);
             this.renderFinal(container, 'consolation_final', consolationFinalMatches);
         }
+    }
+
+    /**
+     * Renders a triple elimination stage.
+     *
+     * @param container The container to render into.
+     * @param matchesByGroup A list of matches for each group.
+     */
+    private renderTripleElimination(container: HTMLElement, matchesByGroup: MatchWithMetadata[][]): void {
+        const winnerBracketMatches = matchesByGroup[0] ? splitBy(matchesByGroup[0], 'round_id').map(matches => sortBy(matches, 'number')) : [];
+        const oneLossBracketMatches = matchesByGroup[1] ? splitBy(matchesByGroup[1], 'round_id').map(matches => sortBy(matches, 'number')) : [];
+        const twoLossBracketMatches = matchesByGroup[2] ? splitBy(matchesByGroup[2], 'round_id').map(matches => sortBy(matches, 'number')) : [];
+
+        if (winnerBracketMatches.length > 0)
+            this.renderBracket(container, winnerBracketMatches, lang.getWinnerBracketRoundName, 'winner_bracket');
+
+        if (oneLossBracketMatches.length > 0)
+            this.renderBracket(container, oneLossBracketMatches, lang.getOneLossBracketRoundName, 'one_loss_bracket');
+
+        if (twoLossBracketMatches.length > 0)
+            this.renderBracket(container, twoLossBracketMatches, lang.getTwoLossBracketRoundName, 'two_loss_bracket');
     }
 
     /**
