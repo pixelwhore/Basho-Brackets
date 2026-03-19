@@ -1,9 +1,20 @@
-import { BracketsManager, type Database } from "brackets-manager";
-import { InMemoryDatabase } from "brackets-memory-db";
-import { Status, type Group, type Id, type Match, type Participant, type Round } from "brackets-model";
-import type { BracketView, MatchStatus, PlacementView, Tournament } from "../domain/types";
+import * as bracketsManagerLib from "brackets-manager";
+import type { BracketsManager as BracketsManagerType, Database } from "brackets-manager";
+import * as bracketsMemoryDbLib from "brackets-memory-db";
+import * as bracketsModel from "brackets-model";
+import type { Group, Id, Match, Participant, Round } from "brackets-model";
+import type {
+  BracketView,
+  ManagedBracketState,
+  MatchStatus,
+  PlacementView,
+  Tournament
+} from "../domain/types";
 
 const TOURNAMENT_ID = 1;
+const { BracketsManager } = bracketsManagerLib;
+const { InMemoryDatabase } = bracketsMemoryDbLib;
+const { Status } = bracketsModel;
 
 export type BracketEngine = {
   createBracket: (tournament: Tournament) => Promise<Tournament>;
@@ -17,42 +28,7 @@ export type BracketEngine = {
 
 export const bracketEngine: BracketEngine = {
   async createBracket(tournament) {
-    if (tournament.eliminationFormat === "triple_elimination") {
-      throw new Error(
-        "Triple-elimination bracket generation is not available yet. The current bracket library only supports single, double, and round-robin stages."
-      );
-    }
-
-    const competitors = [...tournament.competitors].sort((left, right) => left.seed - right.seed);
-
-    if (competitors.length < 2) {
-      throw new Error("At least two competitors are required to generate a bracket.");
-    }
-
-    const { manager } = createManager();
-    const stage = await manager.create.stage({
-      tournamentId: TOURNAMENT_ID,
-      name: tournament.division || "Main division",
-      type: "double_elimination",
-      seeding: createSeedList(competitors.map((competitor) => competitor.displayName || "Unnamed competitor")),
-      settings: {
-        grandFinal: "simple",
-        balanceByes: true,
-        size: getBracketSize(competitors.length)
-      }
-    });
-    await manager.update.confirmSeeding(stage.id);
-    const database = await manager.export();
-
-    return {
-      ...tournament,
-      bracket: {
-        stageId: stage.id,
-        database,
-        generatedAt: new Date().toISOString()
-      },
-      updatedAt: new Date().toISOString()
-    };
+    return createManagedBracket(tournament);
   },
 
   async getView(tournament) {
@@ -69,50 +45,7 @@ export const bracketEngine: BracketEngine = {
       };
     }
 
-    const { manager } = await importBracket(tournament.bracket.database);
-    const stageData = await manager.get.stageData(tournament.bracket.stageId);
-    const participantMap = createParticipantMap(stageData.participant);
-    const groups = buildGroups(stageData.group, stageData.round, stageData.match, participantMap);
-    const reportableGroups = groups
-      .map((group) => ({
-        ...group,
-        rounds: group.rounds.filter((round) => round.matches.some((match) => match.canReport))
-      }))
-      .filter((group) => group.rounds.length > 0);
-    const activePhase = getActivePhase(reportableGroups);
-    const currentGroups =
-      activePhase === null
-        ? []
-        : reportableGroups
-            .map((group) => ({
-              ...group,
-              rounds: group.rounds.filter((round) => getRoundPhase(group.label, round.label) === activePhase)
-            }))
-            .filter((group) => group.rounds.length > 0);
-    const currentRoundIds = currentGroups.flatMap((group) => group.rounds.map((round) => round.id));
-    const isComplete = stageData.match.every((match) => match.status >= Status.Completed);
-    const placements = isComplete
-      ? await buildFinalPlacements(manager, tournament.bracket.stageId)
-      : buildLivePlacements(stageData.match, stageData.participant);
-
-    return {
-      isReady: true,
-      message: isComplete
-        ? "The bracket is complete. Final placements are shown below."
-        : "Record each match winner to automatically advance wrestlers through the winners and losers brackets.",
-      generatedAt: tournament.bracket.generatedAt,
-      groups,
-      currentGroups,
-      currentRoundIds,
-      placements,
-      isComplete,
-      viewerData: {
-        stages: stageData.stage,
-        matches: stageData.match,
-        matchGames: stageData.match_game,
-        participants: stageData.participant
-      }
-    };
+    return getManagedBracketView(tournament.bracket);
   },
 
   async reportWinner(tournament, matchId, winner) {
@@ -120,31 +53,113 @@ export const bracketEngine: BracketEngine = {
       throw new Error("Generate a bracket before reporting results.");
     }
 
-    const { manager } = await importBracket(tournament.bracket.database);
-    await manager.update.match({
-      id: matchId,
-      opponent1:
-        winner === "opponent1"
-          ? { score: 1, result: "win" }
-          : { score: 0, result: "loss" },
-      opponent2:
-        winner === "opponent2"
-          ? { score: 1, result: "win" }
-          : { score: 0, result: "loss" }
-    });
-
-    const database = await manager.export();
-
     return {
       ...tournament,
-      bracket: {
-        ...tournament.bracket,
-        database
-      },
+      bracket: await reportManagedWinner(tournament.bracket, matchId, winner),
       updatedAt: new Date().toISOString()
     };
   }
 };
+
+async function createManagedBracket(tournament: Tournament): Promise<Tournament> {
+  const competitors = [...tournament.competitors].sort((left, right) => left.seed - right.seed);
+
+  if (competitors.length < 2) {
+    throw new Error("At least two competitors are required to generate a bracket.");
+  }
+
+  const { manager } = createManager();
+  const stage = await manager.create.stage({
+    tournamentId: TOURNAMENT_ID,
+    name: tournament.division || "Main division",
+    type: tournament.eliminationFormat,
+    seeding: createSeedList(competitors.map((competitor) => competitor.displayName || "Unnamed competitor")),
+    settings: {
+      balanceByes: true,
+      ...(tournament.eliminationFormat === "double_elimination" ? { grandFinal: "simple" as const } : {}),
+      size: getBracketSize(competitors.length)
+    }
+  });
+  await manager.update.confirmSeeding(stage.id);
+  const database = await manager.export();
+
+  return {
+    ...tournament,
+    bracket: {
+      kind: "managed",
+      stageId: stage.id,
+      database,
+      generatedAt: new Date().toISOString()
+    },
+    updatedAt: new Date().toISOString()
+  };
+}
+
+async function getManagedBracketView(bracket: ManagedBracketState): Promise<BracketView> {
+  const { manager } = await importBracket(bracket.database);
+  const stageData = await manager.get.stageData(bracket.stageId);
+  const stageType = stageData.stage[0]?.type ?? "double_elimination";
+  const participantMap = createParticipantMap(stageData.participant);
+  const groups = buildManagedGroups(stageType, stageData.group, stageData.round, stageData.match, participantMap);
+  const currentGroups =
+    stageType === "triple_elimination"
+      ? getCurrentTripleGroups(groups)
+      : getCurrentManagedGroups(groups);
+  const currentRoundIds = currentGroups.flatMap((group) => group.rounds.map((round) => round.id));
+  const isComplete = stageData.match.every((match) => match.status >= Status.Completed);
+  const placements = isComplete
+    ? await buildFinalPlacements(manager, bracket.stageId)
+    : buildManagedLivePlacements(
+        stageData.match,
+        stageData.participant,
+        stageType === "triple_elimination" ? 3 : 2
+      );
+
+  return {
+    isReady: true,
+    message: isComplete
+      ? "The bracket is complete. Final placements are shown below."
+      : stageType === "triple_elimination"
+        ? "Record each match winner to advance wrestlers through the winner, one-loss, and two-loss brackets."
+        : "Record each match winner to automatically advance wrestlers through the winners and losers brackets.",
+    generatedAt: bracket.generatedAt,
+    groups,
+    currentGroups,
+    currentRoundIds,
+    placements,
+    isComplete,
+    viewerData: {
+      stages: stageData.stage,
+      matches: stageData.match,
+      matchGames: stageData.match_game,
+      participants: stageData.participant
+    }
+  };
+}
+
+async function reportManagedWinner(
+  bracket: ManagedBracketState,
+  matchId: Id,
+  winner: "opponent1" | "opponent2"
+): Promise<ManagedBracketState> {
+  const { manager } = await importBracket(bracket.database);
+  await manager.update.match({
+    id: matchId,
+    opponent1:
+      winner === "opponent1"
+        ? { score: 1, result: "win" }
+        : { score: 0, result: "loss" },
+    opponent2:
+      winner === "opponent2"
+        ? { score: 1, result: "win" }
+        : { score: 0, result: "loss" }
+  });
+
+  return {
+    ...bracket,
+    database: await manager.export()
+  };
+}
 
 function createManager() {
   const storage = new InMemoryDatabase();
@@ -169,7 +184,8 @@ function createParticipantMap(participants: Participant[]) {
   return new Map(participants.map((participant) => [participant.id, participant.name]));
 }
 
-function buildGroups(
+function buildManagedGroups(
+  stageType: string,
   groups: Group[],
   rounds: Round[],
   matches: Match[],
@@ -179,7 +195,7 @@ function buildGroups(
     .sort((left, right) => left.number - right.number)
     .map((group) => ({
       id: group.id,
-      label: getGroupLabel(group.number),
+      label: getGroupLabel(stageType, group.number),
       rounds: rounds
         .filter((round) => round.group_id === group.id)
         .sort((left, right) => left.number - right.number)
@@ -196,13 +212,13 @@ function buildGroups(
               statusLabel: getStatusLabel(match.status),
               opponent1: {
                 id: match.opponent1?.id ?? null,
-                name: getParticipantName(match.opponent1, match.opponent2, participants),
+                name: getManagedParticipantName(match.opponent1, match.opponent2, participants),
                 score: match.opponent1?.score ?? null,
                 result: match.opponent1?.result
               },
               opponent2: {
                 id: match.opponent2?.id ?? null,
-                name: getParticipantName(match.opponent2, match.opponent1, participants),
+                name: getManagedParticipantName(match.opponent2, match.opponent1, participants),
                 score: match.opponent2?.score ?? null,
                 result: match.opponent2?.result
               },
@@ -215,10 +231,10 @@ function buildGroups(
     }));
 }
 
-async function buildFinalPlacements(manager: BracketsManager, stageId: Id): Promise<PlacementView[]> {
+async function buildFinalPlacements(manager: BracketsManagerType, stageId: Id): Promise<PlacementView[]> {
   const standings = await manager.get.finalStandings(stageId);
 
-  return standings.map((entry) => ({
+  return standings.map((entry: { id: Id; name: string; rank: number }) => ({
     id: entry.id,
     name: entry.name,
     wins: 0,
@@ -228,7 +244,11 @@ async function buildFinalPlacements(manager: BracketsManager, stageId: Id): Prom
   }));
 }
 
-function buildLivePlacements(matches: Match[], participants: Participant[]): PlacementView[] {
+function buildManagedLivePlacements(
+  matches: Match[],
+  participants: Participant[],
+  eliminationThreshold: number
+): PlacementView[] {
   const tracker = new Map<Id, PlacementView>();
 
   for (const participant of participants) {
@@ -274,16 +294,16 @@ function buildLivePlacements(matches: Match[], participants: Participant[]): Pla
     }
 
     if (loser !== null) {
-      const record = tracker.get(loser);
+        const record = tracker.get(loser);
 
-      if (record) {
-        record.losses += 1;
-        if (record.losses >= 2) {
-          record.eliminated = true;
+        if (record) {
+          record.losses += 1;
+          if (record.losses >= eliminationThreshold) {
+            record.eliminated = true;
+          }
         }
       }
     }
-  }
 
   return [...tracker.values()].sort((left, right) => {
     if (left.losses !== right.losses) {
@@ -298,9 +318,17 @@ function buildLivePlacements(matches: Match[], participants: Participant[]): Pla
   });
 }
 
-function getGroupLabel(groupNumber: number) {
+function getGroupLabel(stageType: string, groupNumber: number) {
   if (groupNumber === 1) {
     return "Winners bracket";
+  }
+
+  if (stageType === "triple_elimination") {
+    if (groupNumber === 2) {
+      return "One-loss bracket";
+    }
+
+    return "Two-loss bracket";
   }
 
   if (groupNumber === 2) {
@@ -310,7 +338,7 @@ function getGroupLabel(groupNumber: number) {
   return "Grand final";
 }
 
-function getParticipantName(
+function getManagedParticipantName(
   slot: Match["opponent1"] | Match["opponent2"] | null,
   opposingSlot: Match["opponent1"] | Match["opponent2"] | null,
   participants: Map<Id, string>
@@ -326,7 +354,7 @@ function getParticipantName(
   return participants.get(slot.id) ?? "Unknown competitor";
 }
 
-function mapStatus(status: Status): MatchStatus {
+function mapStatus(status: bracketsModel.Status): MatchStatus {
   switch (status) {
     case Status.Locked:
       return "locked";
@@ -345,7 +373,7 @@ function mapStatus(status: Status): MatchStatus {
   }
 }
 
-function getStatusLabel(status: Status) {
+function getStatusLabel(status: bracketsModel.Status) {
   switch (status) {
     case Status.Locked:
       return "Waiting on earlier matches";
@@ -362,6 +390,53 @@ function getStatusLabel(status: Status) {
     default:
       return "Unknown";
   }
+}
+
+function getCurrentManagedGroups(groups: BracketView["groups"]) {
+  const reportableGroups = groups
+    .map((group) => ({
+      ...group,
+      rounds: group.rounds.filter((round) => round.matches.some((match) => match.canReport))
+    }))
+    .filter((group) => group.rounds.length > 0);
+  const activePhase = getActivePhase(reportableGroups);
+
+  return activePhase === null
+    ? []
+    : reportableGroups
+        .map((group) => ({
+          ...group,
+          rounds: group.rounds.filter((round) => getRoundPhase(group.label, round.label) === activePhase)
+        }))
+        .filter((group) => group.rounds.length > 0);
+}
+
+function getCurrentTripleGroups(groups: BracketView["groups"]) {
+  const reportableGroups = groups
+    .map((group) => ({
+      ...group,
+      rounds: group.rounds.filter((round) => round.matches.some((match) => match.canReport))
+    }))
+    .filter((group) => group.rounds.length > 0);
+
+  const currentRoundNumber = reportableGroups
+    .flatMap((group) =>
+      group.rounds.map((round) => Number.parseInt(round.label.replace(/[^0-9]/g, ""), 10))
+    )
+    .sort((left, right) => left - right)[0];
+
+  if (!Number.isFinite(currentRoundNumber)) {
+    return [];
+  }
+
+  return reportableGroups
+    .map((group) => ({
+      ...group,
+      rounds: group.rounds.filter(
+        (round) => Number.parseInt(round.label.replace(/[^0-9]/g, ""), 10) === currentRoundNumber
+      )
+    }))
+    .filter((group) => group.rounds.length > 0);
 }
 
 function getActivePhase(groups: BracketView["currentGroups"]) {

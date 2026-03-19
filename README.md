@@ -59,6 +59,8 @@ Official setup guides:
 npm install
 ```
 
+This repo is currently pinned to local Basho forks of `brackets-model`, `brackets-manager`, and `brackets-viewer` in `forks/` so triple-elimination support can be developed and tested in-place.
+
 If you installed Node with `nvm` and Rust with `rustup`, open a new terminal before running commands so your shell picks up the updated `PATH`.
 
 ## Run in the browser during UI development
@@ -90,6 +92,7 @@ Implemented:
 - Auto-seed and manual seed adjustment
 - Explicit save flow with folder selection and file naming
 - Real double-elimination bracket generation with `brackets-manager`
+- Native triple-elimination bracket generation through the local Basho forks of `brackets-model`, `brackets-manager`, and `brackets-viewer`
 - Automatic BYE placement for odd or non-power-of-two competitor counts
 - Match result entry with automatic advancement through winners and losers brackets
 - Live placement tracking during the tournament

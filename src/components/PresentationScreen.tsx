@@ -61,12 +61,21 @@ export function PresentationScreen({ tournament, view }: PresentationScreenProps
       ) : (
         <section className={isBracketOnly ? "presentation-grid presentation-grid-bracket-only" : "presentation-grid"}>
           <div className="presentation-bracket">
-            <BracketViewerCanvas
-              data={view.viewerData}
-              className={isBracketOnly ? "viewer-shell-presentation viewer-shell-presentation-full" : "viewer-shell-presentation"}
-              currentRoundIds={view.currentRoundIds}
-              fitToContainer
-            />
+            {view.viewerData ? (
+              <BracketViewerCanvas
+                data={view.viewerData}
+                className={isBracketOnly ? "viewer-shell-presentation viewer-shell-presentation-full" : "viewer-shell-presentation"}
+                currentRoundIds={view.currentRoundIds}
+                fitToContainer
+              />
+            ) : (
+              <section className="presentation-empty">
+                <h2>Bracket data unavailable</h2>
+                <p className="supporting-text">
+                  This tournament does not have viewer data available for presentation mode.
+                </p>
+              </section>
+            )}
           </div>
 
           {!isBracketOnly ? (

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import type { Database } from "brackets-manager";
 import type { Id } from "brackets-model";
 import { AppHeader } from "../components/AppHeader";
 import { PresentationScreen } from "../components/PresentationScreen";
 import { SaveDialog } from "../components/SaveDialog";
 import { createEmptyTournament } from "../domain/tournament";
-import type { BracketView, Competitor, Tournament } from "../domain/types";
+import type { BracketState, BracketView, Competitor, Tournament } from "../domain/types";
 import { BracketOverview } from "../features/brackets/BracketOverview";
 import { CompetitorEditor } from "../features/competitors/CompetitorEditor";
 import { SeedList } from "../features/competitors/SeedList";
@@ -468,7 +469,36 @@ function loadStoredTournament() {
 function hydrateTournament(tournament: Tournament): Tournament {
   return {
     ...tournament,
-    eliminationFormat: tournament.eliminationFormat ?? "double_elimination"
+    eliminationFormat: tournament.eliminationFormat ?? "double_elimination",
+    bracket: hydrateBracket(tournament.bracket)
+  };
+}
+
+function hydrateBracket(bracket: BracketState | null): BracketState | null {
+  if (!bracket) {
+    return null;
+  }
+
+  if ("kind" in bracket && bracket.kind === "managed") {
+    return bracket;
+  }
+
+  const legacyBracket = bracket as {
+    kind?: string;
+    stageId: string | number;
+    database: Database;
+    generatedAt: string;
+  };
+
+  if (legacyBracket.kind && legacyBracket.kind !== "managed") {
+    return null;
+  }
+
+  return {
+    kind: "managed",
+    stageId: legacyBracket.stageId,
+    database: legacyBracket.database,
+    generatedAt: legacyBracket.generatedAt
   };
 }
 

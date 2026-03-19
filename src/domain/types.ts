@@ -12,11 +12,14 @@ export type Competitor = {
 
 export type EliminationFormat = "double_elimination" | "triple_elimination";
 
-export type BracketState = {
+export type ManagedBracketState = {
+  kind: "managed";
   stageId: Id;
   database: Database;
   generatedAt: string;
 };
+
+export type BracketState = ManagedBracketState;
 
 export type Tournament = {
   id: string;

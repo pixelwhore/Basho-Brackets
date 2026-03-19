@@ -42,7 +42,9 @@ export function BracketOverview({
             onClick={onGenerate}
             disabled={tournament.competitors.length < 2}
           >
-            Generate Double-Elimination Bracket
+            {tournament.eliminationFormat === "triple_elimination"
+              ? "Generate Triple-Elimination Bracket"
+              : "Generate Double-Elimination Bracket"}
           </button>
         </div>
       ) : (
@@ -54,8 +56,11 @@ export function BracketOverview({
                 <h3>Full bracket view</h3>
               </div>
             </div>
-
-            <BracketViewerCanvas data={view.viewerData} currentRoundIds={view.currentRoundIds} />
+            {view.viewerData ? (
+              <BracketViewerCanvas data={view.viewerData} currentRoundIds={view.currentRoundIds} />
+            ) : (
+              <p className="empty-state">Bracket viewer data is unavailable for this tournament.</p>
+            )}
           </section>
 
           <section className="panel-subsection">

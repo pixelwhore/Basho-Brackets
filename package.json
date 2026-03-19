@@ -13,10 +13,10 @@
     "@tauri-apps/api": "2.10.1",
     "@tauri-apps/plugin-dialog": "2.6.0",
     "@tauri-apps/plugin-fs": "2.4.5",
-    "brackets-manager": "^1.9.1",
+    "brackets-manager": "file:forks/brackets-manager",
     "brackets-memory-db": "^1.0.5",
-    "brackets-model": "^1.6.2",
-    "brackets-viewer": "^1.9.0",
+    "brackets-model": "file:forks/brackets-model",
+    "brackets-viewer": "file:forks/brackets-viewer",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "xlsx": "^0.18.5"
