@@ -1824,7 +1824,7 @@ export function isRoundCompleted(roundMatches: Match[]): boolean {
  * @param groupNumber Number of the group.
  */
 export function isWinnerBracket(stageType: StageType, groupNumber: number): boolean {
-    return stageType === 'double_elimination' && groupNumber === 1;
+    return (stageType === 'double_elimination' || stageType === 'triple_elimination') && groupNumber === 1;
 }
 
 /**
@@ -1835,6 +1835,26 @@ export function isWinnerBracket(stageType: StageType, groupNumber: number): bool
  */
 export function isLoserBracket(stageType: StageType, groupNumber: number): boolean {
     return stageType === 'double_elimination' && groupNumber === 2;
+}
+
+/**
+ * Checks if a group is a one-loss bracket in triple elimination.
+ *
+ * @param stageType Type of the stage.
+ * @param groupNumber Number of the group.
+ */
+export function isOneLossBracket(stageType: StageType, groupNumber: number): boolean {
+    return stageType === 'triple_elimination' && groupNumber === 2;
+}
+
+/**
+ * Checks if a group is a two-loss bracket in triple elimination.
+ *
+ * @param stageType Type of the stage.
+ * @param groupNumber Number of the group.
+ */
+export function isTwoLossBracket(stageType: StageType, groupNumber: number): boolean {
+    return stageType === 'triple_elimination' && groupNumber === 3;
 }
 
 /**
@@ -1860,6 +1880,12 @@ export function getMatchLocation(stageType: StageType, groupNumber: number): Gro
 
     if (isLoserBracket(stageType, groupNumber))
         return 'loser_bracket';
+
+    if (isOneLossBracket(stageType, groupNumber))
+        return 'one_loss_bracket';
+
+    if (isTwoLossBracket(stageType, groupNumber))
+        return 'two_loss_bracket';
 
     if (isFinalGroup(stageType, groupNumber))
         return 'final_group';

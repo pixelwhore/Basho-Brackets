@@ -1,4 +1,4 @@
-import { Match, MatchGame, Seeding, Stage, Status, GroupType, Id, IdSeeding } from 'brackets-model';
+import { Match, MatchGame, Seeding, Stage, Status, GroupType, Id, IdSeeding, Round } from 'brackets-model';
 import { DeepPartial, ParticipantSlot, Side } from '../types';
 import { SetNextOpponent } from '../helpers';
 import { ordering } from '../ordering';
@@ -6,6 +6,12 @@ import { StageCreator } from './stage/creator';
 import { BaseGetter } from './getter';
 import { Get } from '../get';
 import * as helpers from '../helpers';
+import {
+    buildTripleEliminationBuckets,
+    createTripleParticipantStates,
+    getTripleEliminationChampion,
+    isTripleEliminationRoundComplete,
+} from '../triple-elimination';
 
 export class BaseUpdater extends BaseGetter {
 
@@ -170,6 +176,11 @@ export class BaseUpdater extends BaseGetter {
 
         // Don't update related matches if it's a simple score update.
         if (!statusChanged && !resultChanged) return;
+
+        if (stage.type === 'triple_elimination') {
+            await this.syncTripleEliminationStage(stage, stored);
+            return;
+        }
 
         if (!helpers.isRoundRobin(stage))
             await this.updateRelatedMatches(stored, statusChanged, resultChanged);
@@ -360,5 +371,97 @@ export class BaseUpdater extends BaseGetter {
 
         if (helpers.hasBye(match))
             await this.updateRelatedMatches(match, true, true);
+    }
+
+    /**
+     * Rebuilds the forward rounds of a triple elimination stage after a result change.
+     *
+     * @param stage The parent stage.
+     * @param changedMatch The match that just changed.
+     */
+    protected async syncTripleEliminationStage(stage: Stage, changedMatch: Match): Promise<void> {
+        const changedRound = await this.storage.select('round', changedMatch.round_id);
+        if (!changedRound) throw Error('Round not found.');
+
+        await this.deleteTripleEliminationRoundsAfter(stage.id, changedRound.number);
+
+        let roundNumber = changedRound.number;
+
+        while (true) {
+            const rounds = await this.storage.select('round', { stage_id: stage.id });
+            if (!rounds) throw Error('Error getting rounds.');
+
+            const matches = await this.storage.select('match', { stage_id: stage.id });
+            if (!matches) throw Error('Error getting matches.');
+
+            if (!isTripleEliminationRoundComplete(matches, roundNumber, rounds))
+                return;
+
+            const participants = await this.storage.select('participant', { tournament_id: stage.tournament_id });
+            if (!participants) throw Error('Error getting participants.');
+
+            const get = new Get(this.storage);
+            const seeding = await get.seeding(stage.id);
+            const states = createTripleParticipantStates(participants, seeding, rounds, matches);
+
+            if (getTripleEliminationChampion(states))
+                return;
+
+            const nextRoundNumber = roundNumber + 1;
+            if (rounds.some(round => round.number === nextRoundNumber)) {
+                roundNumber = nextRoundNumber;
+                continue;
+            }
+
+            const buckets = buildTripleEliminationBuckets(states);
+            if (buckets.every(bucket => bucket.length === 0))
+                return;
+
+            const creator = new StageCreator(this.storage, {
+                name: stage.name,
+                tournamentId: stage.tournament_id,
+                type: stage.type,
+                settings: stage.settings,
+            });
+
+            await creator.createTripleEliminationRoundSet(stage.id, nextRoundNumber, buckets);
+            roundNumber = nextRoundNumber;
+        }
+    }
+
+    /**
+     * Deletes all triple elimination rounds after the given round number.
+     *
+     * @param stageId ID of the stage.
+     * @param roundNumber Round number to keep through.
+     */
+    protected async deleteTripleEliminationRoundsAfter(stageId: Id, roundNumber: number): Promise<void> {
+        const rounds = await this.storage.select('round', { stage_id: stageId });
+        if (!rounds) throw Error('Error getting rounds.');
+
+        const roundsToDelete = rounds.filter(round => round.number > roundNumber);
+        for (const round of roundsToDelete)
+            await this.deleteTripleEliminationRound(round);
+    }
+
+    /**
+     * Deletes a triple elimination round and all of its dependent matches and match games.
+     *
+     * @param round The round to delete.
+     */
+    protected async deleteTripleEliminationRound(round: Round): Promise<void> {
+        const matches = await this.storage.select('match', { round_id: round.id });
+        if (!matches) throw Error('Error getting matches.');
+
+        for (const match of matches) {
+            await this.storage.delete('match_game', { parent_id: match.id });
+            const deletedMatch = await this.storage.delete('match', { id: match.id } as Partial<Match>);
+            if (!deletedMatch)
+                throw Error('Could not delete the triple elimination match.');
+        }
+
+        const deletedRound = await this.storage.delete('round', { id: round.id } as Partial<Round>);
+        if (!deletedRound)
+            throw Error('Could not delete the triple elimination round.');
     }
 }

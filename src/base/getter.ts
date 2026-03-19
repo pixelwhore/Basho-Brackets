@@ -28,6 +28,9 @@ export class BaseGetter {
         if (stage.type === 'single_elimination')
             return this.getOrderedRoundsSingleElimination(stage.id);
 
+        if (stage.type === 'triple_elimination')
+            return this.getOrderedRoundsSingleElimination(stage.id);
+
         return this.getOrderedRoundsDoubleElimination(stage.id);
     }
 
@@ -88,6 +91,9 @@ export class BaseGetter {
      * @param roundNumber Number of the round.
      */
     protected async getPreviousMatches(match: Match, matchLocation: GroupType, stage: Stage, roundNumber: number): Promise<Match[]> {
+        if (stage.type === 'triple_elimination')
+            return [];
+
         if (matchLocation === 'loser_bracket')
             return this.getPreviousMatchesLB(match, stage, roundNumber);
 
@@ -262,6 +268,9 @@ export class BaseGetter {
      * @param roundCount Count of rounds.
      */
     protected async getNextMatches(match: Match, matchLocation: GroupType, stage: Stage, roundNumber: number, roundCount: number): Promise<(Match | null)[]> {
+        if (stage.type === 'triple_elimination')
+            return [];
+
         switch (matchLocation) {
             case 'single_bracket':
                 return this.getNextMatchesUpperBracket(match, stage, roundNumber, roundCount);

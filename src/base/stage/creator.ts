@@ -3,6 +3,7 @@ import { defaultMinorOrdering, ordering } from '../../ordering';
 import { Duel, Storage, OmitId, ParticipantSlot, StandardBracketResults } from '../../types';
 import { BracketsManager } from '../..';
 import * as helpers from '../../helpers';
+import { buildTripleEliminationRoundDuels } from '../../triple-elimination';
 
 /**
  * Creates a stage.
@@ -25,6 +26,7 @@ export class StageCreator {
     private updateMode: boolean;
     private enableByesInUpdate: boolean;
     private currentStageId!: Id;
+    private readonly tripleEliminationGroupNumbers = [1, 2, 3] as const;
 
     /**
      * Creates an instance of StageCreator, which will handle the creation of the stage.
@@ -73,6 +75,9 @@ export class StageCreator {
                 break;
             case 'double_elimination':
                 stage = await this.doubleElimination();
+                break;
+            case 'triple_elimination':
+                stage = await this.tripleElimination();
                 break;
             default:
                 throw Error('Unknown stage type.');
@@ -177,6 +182,38 @@ export class StageCreator {
     }
 
     /**
+     * Creates a triple elimination stage.
+     *
+     * One undefeated bracket, one one-loss bracket and one two-loss bracket.
+     * New rounds are appended dynamically by the updater after each completed round set.
+     */
+    private async tripleElimination(): Promise<Stage> {
+        const tripleSeedOrdering = this.stage.settings?.seedOrdering;
+
+        if (!this.stage.settings?.manualOrdering && Array.isArray(tripleSeedOrdering) &&
+            tripleSeedOrdering.length > 1) throw Error('Triple elimination supports one seed ordering method in v1.');
+
+        let ordered: ParticipantSlot[];
+
+        if (this.stage.settings?.manualOrdering) {
+            if (this.stage.settings.manualOrdering.length !== 1)
+                throw Error('Manual ordering for an elimination stage must have exactly one group.');
+
+            ordered = await this.getSlots(this.stage.settings.manualOrdering[0]);
+        } else {
+            const slots = await this.getSlots();
+            const method = this.getStandardBracketFirstRoundOrdering();
+            ordered = ordering[method](slots);
+        }
+
+        const stage = await this.createStage();
+        await this.ensureTripleEliminationGroups(stage.id);
+        await this.createTripleEliminationRoundSet(stage.id, 1, [ordered, [], []]);
+
+        return stage;
+    }
+
+    /**
      * Creates a double elimination stage with skip first round option.
      *
      * @param stageId ID of the stage.
@@ -212,6 +249,64 @@ export class StageCreator {
                 // Grand final matches always have had `number: 1`. Now, consolation final matches always have `number: 2`.
                 matchNumberStart: 2,
             });
+        }
+    }
+
+    /**
+     * Ensures the fixed three groups of a triple elimination stage exist.
+     *
+     * @param stageId ID of the stage.
+     */
+    public async ensureTripleEliminationGroups(stageId: Id): Promise<void> {
+        for (const groupNumber of this.tripleEliminationGroupNumbers) {
+            const existingGroup = await this.storage.select('group', {
+                stage_id: stageId,
+                number: groupNumber,
+            });
+
+            if (!existingGroup)
+                throw Error('Error getting the triple elimination groups.');
+
+            if (existingGroup.length > 0)
+                continue;
+
+            const groupId = await this.insertGroup({
+                stage_id: stageId,
+                number: groupNumber,
+            });
+
+            if (groupId === -1)
+                throw Error('Could not insert the triple elimination group.');
+        }
+    }
+
+    /**
+     * Creates one round set for a triple elimination stage.
+     *
+     * @param stageId ID of the parent stage.
+     * @param roundNumber Number of the round set.
+     * @param bracketSlots Slots bucketed by losses (0, 1, 2).
+     */
+    public async createTripleEliminationRoundSet(stageId: Id, roundNumber: number, bracketSlots: ParticipantSlot[][]): Promise<void> {
+        await this.ensureTripleEliminationGroups(stageId);
+        const stageGroups = await this.storage.select('group', { stage_id: stageId });
+
+        if (!stageGroups)
+            throw Error('Error getting the triple elimination groups.');
+
+        const duelsByGroup = buildTripleEliminationRoundDuels(bracketSlots);
+
+        for (let groupIndex = 0; groupIndex < this.tripleEliminationGroupNumbers.length; groupIndex++) {
+            const duels = duelsByGroup[groupIndex] || [];
+            if (duels.length === 0)
+                continue;
+
+            const groupNumber = this.tripleEliminationGroupNumbers[groupIndex];
+            const group = stageGroups.find(existingGroup => existingGroup.number === groupNumber);
+            if (!group)
+                throw Error('Could not find the triple elimination round group.');
+
+            await this.createRound(stageId, group.id, roundNumber, duels.length, duels);
         }
     }
 
@@ -408,6 +503,9 @@ export class StageCreator {
 
         let existing: Match | null = null;
         let status = helpers.getMatchStatus(opponents);
+
+        if (this.stage.type === 'triple_elimination' && helpers.hasBye({ opponent1, opponent2 }))
+            status = Status.Completed;
 
         if (this.updateMode) {
             existing = await this.storage.selectFirst('match', {

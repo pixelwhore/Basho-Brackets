@@ -2,6 +2,7 @@ import { Stage, Group, Round, Match, MatchGame, Participant, Status, Id } from '
 import { Database, FinalStandingsItem, ParticipantSlot, type RoundRobinFinalStandingsItem, type RoundRobinFinalStandingsOptions } from './types';
 import { BaseGetter } from './base/getter';
 import * as helpers from './helpers';
+import { createTripleParticipantStates, makeTripleEliminationStandings } from './triple-elimination';
 
 export class Get extends BaseGetter {
 
@@ -147,6 +148,9 @@ export class Get extends BaseGetter {
         // TODO: Implement this for all stage types.
         // - For round robin, 1 round per group can be played in parallel at their own pace.
         // - For double elimination, 1 round per bracket (upper and lower) can be played in parallel at their own pace.
+        if (stage.type === 'triple_elimination')
+            return this.currentTripleEliminationMatches(stageId);
+
         if (stage.type !== 'single_elimination')
             throw Error('Not implemented for round robin and double elimination. Ask if needed.');
 
@@ -241,6 +245,12 @@ export class Get extends BaseGetter {
                     throw Error('Round-robin options are not supported for elimination stages.');
 
                 return this.doubleEliminationStandings(stage);
+            }
+            case 'triple_elimination': {
+                if (roundRobinOptions)
+                    throw Error('Round-robin options are not supported for elimination stages.');
+
+                return this.tripleEliminationStandings(stage);
             }
             default:
                 throw Error('Unknown stage type.');
@@ -398,6 +408,46 @@ export class Get extends BaseGetter {
         grouped.push(...losers.reverse());
 
         return helpers.makeFinalStandings(grouped);
+    }
+
+    /**
+     * Returns the final standings of a triple elimination stage.
+     *
+     * @param stage The stage.
+     */
+    private async tripleEliminationStandings(stage: Stage): Promise<FinalStandingsItem[]> {
+        const { round: rounds, match: matches, participant: participants } = await this.stageData(stage.id);
+        const seeding = await this.seeding(stage.id);
+        const states = createTripleParticipantStates(participants, seeding, rounds, matches);
+        return makeTripleEliminationStandings(states);
+    }
+
+    /**
+     * Returns the ongoing matches in the current triple elimination round set.
+     *
+     * @param stageId ID of the stage.
+     */
+    private async currentTripleEliminationMatches(stageId: Id): Promise<Match[]> {
+        const rounds = await this.storage.select('round', { stage_id: stageId });
+        if (!rounds) throw Error('Error getting rounds.');
+
+        const matches = await this.storage.select('match', { stage_id: stageId });
+        if (!matches) throw Error('Error getting matches.');
+
+        const ongoingRoundNumber = rounds
+            .map(round => round.number)
+            .sort((left, right) => left - right)
+            .find(roundNumber =>
+                matches.some(match =>
+                    helpers.isMatchOngoing(match) && rounds.some(round => round.id === match.round_id && round.number === roundNumber)
+                )
+            );
+
+        if (ongoingRoundNumber === undefined)
+            return [];
+
+        const currentRoundIds = new Set(rounds.filter(round => round.number === ongoingRoundNumber).map(round => round.id));
+        return matches.filter(match => currentRoundIds.has(match.round_id) && helpers.isMatchOngoing(match));
     }
 
     /**

@@ -18,6 +18,7 @@ export class Find extends BaseGetter {
                 throw Error('Round-robin stages do not have an upper bracket.');
             case 'single_elimination':
             case 'double_elimination':
+            case 'triple_elimination':
                 return this.getUpperBracket(stageId);
             default:
                 throw Error('Unknown stage type.');
@@ -38,6 +39,8 @@ export class Find extends BaseGetter {
                 throw Error('Round-robin stages do not have a loser bracket.');
             case 'single_elimination':
                 throw Error('Single elimination stages do not have a loser bracket.');
+            case 'triple_elimination':
+                throw Error('Triple elimination stages use one-loss and two-loss brackets instead of a single loser bracket.');
             case 'double_elimination':
                 const group = await this.getLoserBracket(stageId);
                 if (!group) throw Error('Loser bracket not found.');
