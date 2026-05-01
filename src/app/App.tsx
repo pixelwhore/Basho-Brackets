@@ -31,6 +31,14 @@ const emptyBracketView: BracketView = {
 };
 
 const isTauriRuntime = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+const supportsBroadcastChannel = typeof window !== "undefined" && "BroadcastChannel" in window;
+
+function buildErrorBracketView(message: string): BracketView {
+  return {
+    ...emptyBracketView,
+    message
+  };
+}
 
 export function App() {
   const isPresentationMode = useMemo(
@@ -62,7 +70,9 @@ export function App() {
 
     refreshBracketView().catch((error) => {
       if (active) {
-        setStatus(error instanceof Error ? error.message : "Unable to load bracket state.");
+        const message = error instanceof Error ? error.message : "Unable to load bracket state.";
+        setBracketView(buildErrorBracketView(message));
+        setStatus(message);
       }
     });
 
@@ -83,6 +93,10 @@ export function App() {
       return;
     }
 
+    if (!supportsBroadcastChannel) {
+      return;
+    }
+
     const channel = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
     channel.postMessage(tournament);
 
@@ -93,6 +107,11 @@ export function App() {
 
   useEffect(() => {
     if (!isPresentationMode || typeof window === "undefined") {
+      return;
+    }
+
+    if (!supportsBroadcastChannel) {
+      setStatus("Presentation sync is unavailable in this runtime.");
       return;
     }
 
@@ -111,6 +130,7 @@ export function App() {
   }
 
   function resetBracket(reason?: string) {
+    setBracketView(emptyBracketView);
     if (reason) {
       setStatus(reason);
     }
@@ -321,20 +341,27 @@ export function App() {
   async function generateBracket() {
     try {
       const next = await bracketEngine.createBracket(tournament);
+      const nextView = await bracketEngine.getView(next);
+      setBracketView(nextView);
       updateTournament(next);
       setStatus(`${getBracketFormatLabel(tournament)} bracket generated. BYEs were placed automatically where needed.`);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Unable to generate bracket.");
+      const message = error instanceof Error ? error.message : "Unable to generate bracket.";
+      setBracketView(buildErrorBracketView(message));
+      setStatus(message);
     }
   }
 
   async function reportMatchWinner(matchId: Id, winner: "opponent1" | "opponent2") {
     try {
       const next = await bracketEngine.reportWinner(tournament, matchId, winner);
+      const nextView = await bracketEngine.getView(next);
+      setBracketView(nextView);
       updateTournament(next);
       setStatus("Match result saved and bracket advanced.");
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Unable to save match result.");
+      const message = error instanceof Error ? error.message : "Unable to save match result.";
+      setStatus(message);
     }
   }
 

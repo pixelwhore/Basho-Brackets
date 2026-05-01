@@ -1,8 +1,7 @@
-import * as bracketsManagerLib from "brackets-manager";
-import type { BracketsManager as BracketsManagerType, Database } from "brackets-manager";
-import * as bracketsMemoryDbLib from "brackets-memory-db";
-import * as bracketsModel from "brackets-model";
-import type { Group, Id, Match, Participant, Round } from "brackets-model";
+import { BracketsManager } from "brackets-manager";
+import type { Database } from "brackets-manager";
+import { Status } from "brackets-model";
+import type { Group, Id, Match, Participant, Round, StageType } from "brackets-model";
 import type {
   BracketView,
   ManagedBracketState,
@@ -10,11 +9,9 @@ import type {
   PlacementView,
   Tournament
 } from "../domain/types";
+import { InMemoryDatabase } from "./InMemoryDatabase";
 
 const TOURNAMENT_ID = 1;
-const { BracketsManager } = bracketsManagerLib;
-const { InMemoryDatabase } = bracketsMemoryDbLib;
-const { Status } = bracketsModel;
 
 export type BracketEngine = {
   createBracket: (tournament: Tournament) => Promise<Tournament>;
@@ -98,7 +95,7 @@ async function createManagedBracket(tournament: Tournament): Promise<Tournament>
 async function getManagedBracketView(bracket: ManagedBracketState): Promise<BracketView> {
   const { manager } = await importBracket(bracket.database);
   const stageData = await manager.get.stageData(bracket.stageId);
-  const stageType = stageData.stage[0]?.type ?? "double_elimination";
+  const stageType: StageType = stageData.stage[0]?.type ?? "double_elimination";
   const participantMap = createParticipantMap(stageData.participant);
   const groups = buildManagedGroups(stageType, stageData.group, stageData.round, stageData.match, participantMap);
   const currentGroups =
@@ -107,13 +104,14 @@ async function getManagedBracketView(bracket: ManagedBracketState): Promise<Brac
       : getCurrentManagedGroups(groups);
   const currentRoundIds = currentGroups.flatMap((group) => group.rounds.map((round) => round.id));
   const isComplete = stageData.match.every((match) => match.status >= Status.Completed);
+  const livePlacements = buildManagedLivePlacements(
+    stageData.match,
+    stageData.participant,
+    stageType === "triple_elimination" ? 3 : 2
+  );
   const placements = isComplete
-    ? await buildFinalPlacements(manager, bracket.stageId)
-    : buildManagedLivePlacements(
-        stageData.match,
-        stageData.participant,
-        stageType === "triple_elimination" ? 3 : 2
-      );
+    ? await applyFinalRanks(manager, bracket.stageId, livePlacements)
+    : livePlacements;
 
   return {
     isReady: true,
@@ -231,17 +229,42 @@ function buildManagedGroups(
     }));
 }
 
-async function buildFinalPlacements(manager: BracketsManagerType, stageId: Id): Promise<PlacementView[]> {
+async function applyFinalRanks(
+  manager: BracketsManager,
+  stageId: Id,
+  livePlacements: PlacementView[]
+): Promise<PlacementView[]> {
   const standings = await manager.get.finalStandings(stageId);
+  const ranksById = new Map(standings.map((entry: { id: Id; rank: number }) => [entry.id, entry.rank]));
 
-  return standings.map((entry: { id: Id; name: string; rank: number }) => ({
-    id: entry.id,
-    name: entry.name,
-    wins: 0,
-    losses: 0,
-    eliminated: true,
-    rank: entry.rank
-  }));
+  return [...livePlacements]
+    .map((placement) => ({
+      ...placement,
+      rank: ranksById.get(placement.id)
+    }))
+    .sort((left, right) => {
+      if (left.rank !== undefined && right.rank !== undefined && left.rank !== right.rank) {
+        return left.rank - right.rank;
+      }
+
+      if (left.rank !== undefined) {
+        return -1;
+      }
+
+      if (right.rank !== undefined) {
+        return 1;
+      }
+
+      if (left.losses !== right.losses) {
+        return left.losses - right.losses;
+      }
+
+      if (left.wins !== right.wins) {
+        return right.wins - left.wins;
+      }
+
+      return left.name.localeCompare(right.name);
+    });
 }
 
 function buildManagedLivePlacements(
@@ -354,7 +377,7 @@ function getManagedParticipantName(
   return participants.get(slot.id) ?? "Unknown competitor";
 }
 
-function mapStatus(status: bracketsModel.Status): MatchStatus {
+function mapStatus(status: number): MatchStatus {
   switch (status) {
     case Status.Locked:
       return "locked";
@@ -373,7 +396,7 @@ function mapStatus(status: bracketsModel.Status): MatchStatus {
   }
 }
 
-function getStatusLabel(status: bracketsModel.Status) {
+function getStatusLabel(status: number) {
   switch (status) {
     case Status.Locked:
       return "Waiting on earlier matches";

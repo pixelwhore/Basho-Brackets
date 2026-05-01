@@ -7,9 +7,180 @@
       content="width=device-width, initial-scale=1.0"
     />
     <title>Basho Brackets</title>
+    <style>
+      #boot-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 10000;
+        display: grid;
+        place-items: center;
+        padding: 2rem;
+        background:
+          radial-gradient(circle at top left, rgba(229, 92, 45, 0.16), transparent 28%),
+          linear-gradient(180deg, #f8f2eb 0%, #f4efe7 100%);
+        color: #1f1a17;
+        font-family: "Avenir Next", "Segoe UI", sans-serif;
+      }
+
+      #boot-overlay[data-hidden="true"] {
+        display: none;
+      }
+
+      .boot-card {
+        width: min(52rem, 100%);
+        display: grid;
+        gap: 1rem;
+        padding: 1.5rem;
+        border-radius: 24px;
+        background: rgba(255, 251, 246, 0.95);
+        border: 1px solid rgba(124, 80, 46, 0.16);
+        box-shadow: 0 24px 60px rgba(26, 17, 11, 0.18);
+      }
+
+      .boot-eyebrow {
+        margin: 0;
+        font-size: 0.85rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #b84f26;
+      }
+
+      .boot-title {
+        margin: 0;
+        font-size: 1.6rem;
+      }
+
+      .boot-message {
+        margin: 0;
+        color: #4c3727;
+      }
+
+      .boot-details {
+        margin: 0;
+        overflow: auto;
+        border-radius: 16px;
+        padding: 1rem;
+        background: #f4ede4;
+        border: 1px solid #e0d1c1;
+        color: #3b2b1f;
+        font: 0.9rem/1.45 "SFMono-Regular", "Menlo", "Consolas", monospace;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+    </style>
+    <script>
+      (function () {
+        window.__bootState = {
+          title: "Launching Basho Brackets...",
+          message: "Waiting for the interface bundle to start.",
+          details: "Boot overlay initialized successfully.",
+          hidden: false,
+          status: "waiting"
+        };
+
+        function applyBootState() {
+          const overlay = document.getElementById("boot-overlay");
+          const title = document.getElementById("boot-title");
+          const message = document.getElementById("boot-message");
+          const details = document.getElementById("boot-details");
+
+          if (!overlay || !title || !message || !details) {
+            return;
+          }
+
+          overlay.setAttribute("data-hidden", window.__bootState.hidden ? "true" : "false");
+          title.textContent = window.__bootState.title;
+          message.textContent = window.__bootState.message;
+          details.textContent = [
+            "Location: " + window.location.href,
+            "User agent: " + window.navigator.userAgent,
+            "Tauri runtime: " + ("__TAURI_INTERNALS__" in window ? "detected" : "not detected"),
+            "",
+            window.__bootState.details || "No additional details yet."
+          ].join("\n");
+        }
+
+        function formatReason(reason) {
+          if (reason instanceof Error) {
+            return reason.stack || reason.message;
+          }
+
+          if (typeof reason === "string") {
+            return reason;
+          }
+
+          try {
+            return JSON.stringify(reason);
+          } catch {
+            return String(reason);
+          }
+        }
+
+        window.__hideBootOverlay = function () {
+          window.__bootState.hidden = true;
+          window.__bootState.status = "hidden";
+          applyBootState();
+        };
+
+        window.__bootFail = function (nextTitle, nextMessage, extraDetails) {
+          window.__bootState.title = nextTitle;
+          window.__bootState.message = nextMessage;
+          window.__bootState.details = extraDetails || "No additional details were provided.";
+          window.__bootState.hidden = false;
+          window.__bootState.status = "error";
+          applyBootState();
+        };
+
+        window.addEventListener("DOMContentLoaded", applyBootState);
+
+        window.addEventListener("error", function (event) {
+          window.__bootFail(
+            "A startup script crashed.",
+            event.message || "An unknown error was thrown before the UI loaded.",
+            [
+              event.filename ? "Source: " + event.filename + ":" + event.lineno + ":" + event.colno : "",
+              formatReason(event.error)
+            ].filter(Boolean).join("\n")
+          );
+        });
+
+        window.addEventListener("unhandledrejection", function (event) {
+          window.__bootFail(
+            "A startup task failed.",
+            "A promise rejected before the interface became interactive.",
+            formatReason(event.reason)
+          );
+        });
+
+        window.setTimeout(function () {
+          if (window.__bootState.status === "waiting") {
+            window.__bootFail(
+              "The interface is taking longer than expected to start.",
+              "The page loaded, but the main app bundle did not hide the startup screen.",
+              "If this message stays visible, the bundle may have failed to load or execute."
+            );
+          }
+        }, 2500);
+      })();
+    </script>
   </head>
   <body>
+    <div id="boot-overlay">
+      <section class="boot-card">
+        <p class="boot-eyebrow">Startup Diagnostics</p>
+        <h1 class="boot-title" id="boot-title">Launching Basho Brackets...</h1>
+        <p class="boot-message" id="boot-message">
+          Waiting for the interface bundle to start.
+        </p>
+        <pre class="boot-details" id="boot-details">Preparing runtime details...</pre>
+      </section>
+    </div>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script
+      type="module"
+      src="/src/main.tsx"
+      onerror="window.__bootFail('The interface bundle failed to load.', 'The main JavaScript entry file did not start.', 'The module script tag reported a load error.')"
+    ></script>
   </body>
   </html>

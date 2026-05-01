@@ -89,6 +89,7 @@ export function BracketViewerCanvas({
 
     const outer = outerRef.current;
     const inner = innerRef.current;
+    let frameId = 0;
 
     const updateScale = () => {
       // Reset first so we measure the bracket at its natural size.
@@ -114,13 +115,26 @@ export function BracketViewerCanvas({
       inner.style.margin = safeScale < 1 ? "0 auto" : "0";
     };
 
-    const timeoutId = window.setTimeout(updateScale, 0);
-    const observer = new ResizeObserver(() => updateScale());
-    observer.observe(outer);
+    const scheduleUpdateScale = () => {
+      if (frameId) {
+        window.cancelAnimationFrame(frameId);
+      }
+
+      frameId = window.requestAnimationFrame(() => {
+        frameId = 0;
+        updateScale();
+      });
+    };
+
+    const timeoutId = window.setTimeout(scheduleUpdateScale, 0);
+    window.addEventListener("resize", scheduleUpdateScale);
 
     return () => {
       window.clearTimeout(timeoutId);
-      observer.disconnect();
+      window.removeEventListener("resize", scheduleUpdateScale);
+      if (frameId) {
+        window.cancelAnimationFrame(frameId);
+      }
     };
   }, [data, fitToContainer]);
 
