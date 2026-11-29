@@ -5,6 +5,7 @@ import * as helpers from './helpers';
 export type TripleParticipantState = {
     participant: Participant;
     seed: number;
+    winnerBracketPosition: number;
     wins: number;
     losses: number;
     eliminated: boolean;
@@ -23,12 +24,26 @@ export function createTripleParticipantStates(
             seedMap.set(slot.id, index + 1);
     });
 
+    const firstWinnerRound = rounds
+        .filter(round => round.number === 1)
+        .sort((left, right) => Number(left.group_id) - Number(right.group_id))[0];
+    const winnerBracketPositions = new Map<Id, number>();
+    if (firstWinnerRound) {
+        for (const match of matches.filter(candidate => candidate.round_id === firstWinnerRound.id)) {
+            if (match.opponent1?.id !== null && match.opponent1?.id !== undefined)
+                winnerBracketPositions.set(match.opponent1.id, (match.number - 1) * 2);
+            if (match.opponent2?.id !== null && match.opponent2?.id !== undefined)
+                winnerBracketPositions.set(match.opponent2.id, (match.number - 1) * 2 + 1);
+        }
+    }
+
     const states = new Map<Id, TripleParticipantState>();
 
     for (const participant of participants) {
         states.set(participant.id, {
             participant,
             seed: seedMap.get(participant.id) ?? Number.MAX_SAFE_INTEGER,
+            winnerBracketPosition: winnerBracketPositions.get(participant.id) ?? Number.MAX_SAFE_INTEGER,
             wins: 0,
             losses: 0,
             eliminated: false,
@@ -100,9 +115,11 @@ export function buildTripleEliminationBuckets(states: TripleParticipantState[]):
 
         bucket.push({
             id: state.participant.id,
-            position: state.seed,
+            position: state.losses === 0 ? state.winnerBracketPosition : state.seed,
         });
     }
+
+    buckets[0].sort((left, right) => (left?.position ?? 0) - (right?.position ?? 0));
 
     return buckets;
 }
@@ -112,27 +129,23 @@ export function buildTripleEliminationRoundDuels(bracketSlots: ParticipantSlot[]
     const duelsByGroup: Duel[][] = [[], [], []];
 
     for (let groupIndex = 0; groupIndex < buckets.length; groupIndex++) {
-        while (buckets[groupIndex].length > 0) {
+        while (buckets[groupIndex].length >= 2) {
             const opponent1 = buckets[groupIndex].shift() ?? null;
-
-            if (buckets[groupIndex].length > 0) {
-                const opponent2 = buckets[groupIndex].shift() ?? null;
-                duelsByGroup[groupIndex].push([opponent1, opponent2]);
-                continue;
-            }
-
-            const higherGroupIndex = buckets.findIndex(
-                (bucket, bucketIndex) => bucketIndex > groupIndex && bucket.length > 0,
-            );
-
-            if (higherGroupIndex !== -1) {
-                const opponent2 = buckets[higherGroupIndex].shift() ?? null;
-                duelsByGroup[groupIndex].push([opponent1, opponent2]);
-                continue;
-            }
-
-            duelsByGroup[groupIndex].push([opponent1, null]);
+            const opponent2 = buckets[groupIndex].shift() ?? null;
+            duelsByGroup[groupIndex].push([opponent1, opponent2]);
         }
+    }
+
+    // Only use a crossover when no bracket can run its own match. Keep it in
+    // the one-loss bracket so a wrestler is never sent early to two-loss.
+    if (duelsByGroup.every(duels => duels.length === 0)) {
+        // Settle the lower brackets before bringing back the undefeated winner.
+        const lowerBracketSurvivors = [...buckets[1], ...buckets[2]];
+        const waiting = lowerBracketSurvivors.length === 2
+            ? lowerBracketSurvivors
+            : buckets.flatMap(bucket => bucket);
+        if (waiting.length >= 2)
+            duelsByGroup[1].push([waiting[0], waiting[1]]);
     }
 
     return duelsByGroup;

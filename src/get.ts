@@ -380,6 +380,17 @@ export class Get extends BaseGetter {
 
         const [winnerBracket, loserBracket, finalGroup] = groups;
 
+        // A two-person stage has only the winner bracket and its final match.
+        if (!loserBracket) {
+            const finalMatch = matches.filter(match => match.group_id === winnerBracket.id).pop();
+            if (!finalMatch) throw Error('WB final not found.');
+
+            return helpers.makeFinalStandings([
+                [helpers.findParticipant(participants, getFinalWinnerIfDefined(finalMatch))],
+                [helpers.findParticipant(participants, helpers.getLoser(finalMatch))],
+            ]);
+        }
+
         if (stage.settings?.grandFinal === 'none') {
             const finalWB = matches.filter(match => match.group_id === winnerBracket.id).pop();
             if (!finalWB) throw Error('WB final not found.');
@@ -393,6 +404,7 @@ export class Get extends BaseGetter {
             // 2nd place: LB Final winner.
             grouped[1] = [helpers.findParticipant(participants, getFinalWinnerIfDefined(finalLB))];
         } else {
+            if (!finalGroup) throw Error('Grand final group not found.');
             const grandFinalMatches = matches.filter(match => match.group_id === finalGroup.id);
             const decisiveMatch = helpers.getGrandFinalDecisiveMatch(stage.settings?.grandFinal || 'none', grandFinalMatches);
 

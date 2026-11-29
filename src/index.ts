@@ -1,6 +1,7 @@
-export { BracketsManager, CallableCreate } from './manager';
+export { BracketsManager } from './manager';
+export type { CallableCreate } from './manager';
 
-export {
+export type {
     CrudInterface,
     Database,
     Duel,
