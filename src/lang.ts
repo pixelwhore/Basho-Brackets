@@ -267,14 +267,14 @@ export function getLoserBracketRoundName({ roundNumber, roundCount }: RoundNameI
 /**
  * Returns the name of a round in the one-loss bracket of a triple elimination stage.
  */
-export function getOneLossBracketRoundName({ roundNumber, roundCount }: RoundNameInfo, t: TFunction): string {
-    return roundNumber === roundCount ? t('common.round-name-one-loss-bracket-final') : t('common.round-name-one-loss-bracket', { roundNumber });
+export function getOneLossBracketRoundName({ roundNumber }: RoundNameInfo, t: TFunction): string {
+    return t('common.round-name-one-loss-bracket', { roundNumber });
 }
 
 // eslint-disable-next-line jsdoc/require-param
 /**
  * Returns the name of a round in the two-loss bracket of a triple elimination stage.
  */
-export function getTwoLossBracketRoundName({ roundNumber, roundCount }: RoundNameInfo, t: TFunction): string {
-    return roundNumber === roundCount ? t('common.round-name-two-loss-bracket-final') : t('common.round-name-two-loss-bracket', { roundNumber });
+export function getTwoLossBracketRoundName({ roundNumber }: RoundNameInfo, t: TFunction): string {
+    return t('common.round-name-two-loss-bracket', { roundNumber });
 }

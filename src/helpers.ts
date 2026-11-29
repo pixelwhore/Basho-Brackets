@@ -104,12 +104,18 @@ export function findRoot(selector?: string): HTMLElement {
  * @param bracketType Type of the bracket.
  * @param matches The list of first round matches.
  * @param nextMatches The list of second round matches.
+ * @param allowCompletion Whether to synthesize first-round blank matches.
  */
-export function completeWithBlankMatches(bracketType: GroupType, matches: MatchWithMetadata[], nextMatches?: MatchWithMetadata[]): {
+export function completeWithBlankMatches(
+    bracketType: GroupType,
+    matches: MatchWithMetadata[],
+    nextMatches?: MatchWithMetadata[],
+    allowCompletion = true,
+): {
     matches: (MatchWithMetadata | null)[],
     fromToornament: boolean,
 } {
-    if (!nextMatches)
+    if (!nextMatches || !allowCompletion)
         return { matches, fromToornament: false };
 
     let sources: (number | null)[] = [];

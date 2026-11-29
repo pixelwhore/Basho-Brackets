@@ -19,6 +19,7 @@ import {
     InternalViewerData,
     MatchGameWithMetadata,
     ToggleEvent,
+    CrossGroupConnection,
 } from './types';
 
 export class BracketsViewer {
@@ -33,6 +34,7 @@ export class BracketsViewer {
     private skipFirstRound = false;
     private alwaysConnectFirstRound = false;
     private popover!: HTMLElement;
+    private tripleEliminationStages: Array<{ stageId: Id, matches: MatchWithMetadata[] }> = [];
 
     // eslint-disable-next-line jsdoc/require-jsdoc
     private getRoundName(info: RoundNameInfo, fallbackGetter: RoundNameGetter): string {
@@ -94,6 +96,7 @@ export class BracketsViewer {
 
         this.participants = data.participants ?? [];
         this.participants.forEach(participant => this.participantRefs[participant.id] = []);
+        this.tripleEliminationStages = [];
 
         this.popover = document.createElement('div');
         this.popover.setAttribute('popover', 'auto');
@@ -123,6 +126,8 @@ export class BracketsViewer {
             target.innerHTML = '';
 
         target.append(root);
+
+        requestAnimationFrame(() => this.renderTripleEliminationConnections(target));
     }
 
     /**
@@ -176,7 +181,10 @@ export class BracketsViewer {
             throw Error(`No matches found for stage ${stage.id}`);
 
         // Consolation matches are under `-1` in the array.
-        const matchesByGroup = splitByWithLeftovers(data.matches, 'group_id');
+        const displayMatches = stage.type === 'triple_elimination'
+            ? this.placeTripleMatchesByLosses(data.matches)
+            : data.matches;
+        const matchesByGroup = splitByWithLeftovers(displayMatches, 'group_id');
 
         this.stage = stage;
         this.skipFirstRound = stage.settings.skipFirstRound || false;
@@ -195,6 +203,36 @@ export class BracketsViewer {
         }
 
         this.renderConsolationMatches(root, stage, matchesByGroup);
+    }
+
+    private placeTripleMatchesByLosses(matches: MatchWithMetadata[]): MatchWithMetadata[] {
+        const firstGroupId = Math.min(...matches.map(match => Number(match.group_id)));
+        const losses = new Map<Id, number>();
+        const active = new Set(matches.flatMap(match => [match.opponent1?.id, match.opponent2?.id])
+            .filter((id): id is Id => id != null));
+
+        return [...matches]
+            .sort((left, right) => Number(left.round_id) - Number(right.round_id) || Number(left.id) - Number(right.id))
+            .map(match => {
+                const opponents = [match.opponent1, match.opponent2]
+                    .filter((opponent): opponent is ParticipantResult => opponent?.id !== null && opponent?.id !== undefined);
+                const priorLosses = opponents.map(opponent => losses.get(opponent.id!) ?? 0);
+                const groupNumber = 1 + (priorLosses.length ? Math.min(...priorLosses) : 0);
+                const tournamentFinal = active.size === 2 && opponents.length === 2;
+
+                if (match.status >= Status.Completed) {
+                    for (const opponent of opponents) {
+                        if (opponent.result === 'loss') {
+                            const count = (losses.get(opponent.id!) ?? 0) + 1;
+                            losses.set(opponent.id!, count);
+                            if (count === 3)
+                                active.delete(opponent.id!);
+                        }
+                    }
+                }
+
+                return { ...match, group_id: firstGroupId + groupNumber - 1, metadata: { ...match.metadata, tournamentFinal } };
+            });
     }
 
     /**
@@ -257,8 +295,13 @@ export class BracketsViewer {
             this.renderSingleElimination(container, matchesByGroup);
         else if (stage.type === 'double_elimination')
             this.renderDoubleElimination(container, matchesByGroup);
-        else
+        else {
             this.renderTripleElimination(container, matchesByGroup);
+            this.tripleEliminationStages.push({
+                stageId: stage.id,
+                matches: matchesByGroup.flat(),
+            });
+        }
 
         root.append(container);
     }
@@ -341,18 +384,162 @@ export class BracketsViewer {
      * @param matchesByGroup A list of matches for each group.
      */
     private renderTripleElimination(container: HTMLElement, matchesByGroup: MatchWithMetadata[][]): void {
-        const winnerBracketMatches = matchesByGroup[0] ? splitBy(matchesByGroup[0], 'round_id').map(matches => sortBy(matches, 'number')) : [];
-        const oneLossBracketMatches = matchesByGroup[1] ? splitBy(matchesByGroup[1], 'round_id').map(matches => sortBy(matches, 'number')) : [];
-        const twoLossBracketMatches = matchesByGroup[2] ? splitBy(matchesByGroup[2], 'round_id').map(matches => sortBy(matches, 'number')) : [];
+        const firstGroupId = Number(matchesByGroup[0][0].group_id);
+        const roundsForGroup = (groupNumber: number): MatchWithMetadata[][] => {
+            const groupMatches = matchesByGroup.find(matches => Number(matches[0].group_id) === firstGroupId + groupNumber - 1);
+            return groupMatches ? splitBy(groupMatches, 'round_id').map(matches => sortBy(matches, 'number')) : [];
+        };
+        const winnerBracketMatches = roundsForGroup(1);
+        const oneLossBracketMatches = roundsForGroup(2);
+        const twoLossBracketMatches = roundsForGroup(3);
+        const allMatches = matchesByGroup.flat();
+        const isTournamentFinal = (round: MatchWithMetadata[]) => round[0].metadata.tournamentFinal === true;
+        const finalBouts = allMatches.filter(match => match.metadata.tournamentFinal)
+            .sort((left, right) => Number(left.round_id) - Number(right.round_id));
+        const regularWinnerRounds = winnerBracketMatches.filter(round => !isTournamentFinal(round)).length;
+        const finalName: RoundNameGetter = (_, t) => t('common.round-name-tournament-final');
+        const pairKey = (match: MatchWithMetadata) =>
+            [match.opponent1?.id, match.opponent2?.id].sort().join(':');
+        const isRematch = (match: MatchWithMetadata) =>
+            match.opponent1?.id != null && match.opponent2?.id != null &&
+            allMatches.some(previous => previous.round_id < match.round_id && pairKey(previous) === pairKey(match));
+        const winnerRoundName: RoundNameGetter = (info, t) =>
+            isTournamentFinal(winnerBracketMatches[info.roundNumber - 1])
+                ? finalName(info, t)
+                : info.roundNumber === regularWinnerRounds && winnerBracketMatches[info.roundNumber - 1].length === 1
+                ? t('common.round-name-winner-bracket-final')
+                : t('common.round-name-winner-bracket', { roundNumber: info.roundNumber });
+        const oneLossRoundName: RoundNameGetter = (info, t) =>
+            isTournamentFinal(oneLossBracketMatches[info.roundNumber - 1])
+                ? t('common.round-name-tournament-final')
+                : oneLossBracketMatches[info.roundNumber - 1].length === 1 && isRematch(oneLossBracketMatches[info.roundNumber - 1][0])
+                ? t('common.round-name-one-loss-bracket-rematch', { roundNumber: info.roundNumber })
+                : lang.getOneLossBracketRoundName(info, t);
+        const twoLossRoundName: RoundNameGetter = (info, t) =>
+            isTournamentFinal(twoLossBracketMatches[info.roundNumber - 1])
+                ? t('common.round-name-tournament-final')
+                : twoLossBracketMatches[info.roundNumber - 1].length === 1 && isRematch(twoLossBracketMatches[info.roundNumber - 1][0])
+                ? t('common.round-name-two-loss-bracket-rematch', { roundNumber: info.roundNumber })
+                : lang.getTwoLossBracketRoundName(info, t);
+        const tournamentFinalColumn = Math.max(
+            regularWinnerRounds,
+            oneLossBracketMatches.filter(round => !isTournamentFinal(round)).length,
+            twoLossBracketMatches.filter(round => !isTournamentFinal(round)).length,
+        ) + 1;
+        const finalColumns = (rounds: MatchWithMetadata[][]) => rounds.map(round =>
+            isTournamentFinal(round) ? tournamentFinalColumn + finalBouts.indexOf(round[0]) : undefined);
+        container.classList.add('triple-elimination-stage');
 
         if (winnerBracketMatches.length > 0)
-            this.renderBracket(container, winnerBracketMatches, lang.getWinnerBracketRoundName, 'winner_bracket');
+            this.renderBracket(
+                container,
+                winnerBracketMatches,
+                winnerRoundName,
+                'winner_bracket',
+                undefined,
+                false,
+                finalColumns(winnerBracketMatches),
+            );
+
+        if (oneLossBracketMatches.length > 0 || twoLossBracketMatches.length > 0)
+            container.append(dom.createTitle(lang.t('common.elimination-division')));
 
         if (oneLossBracketMatches.length > 0)
-            this.renderBracket(container, oneLossBracketMatches, lang.getOneLossBracketRoundName, 'one_loss_bracket');
+            this.renderBracket(
+                container,
+                oneLossBracketMatches,
+                oneLossRoundName,
+                'one_loss_bracket',
+                undefined,
+                true,
+                finalColumns(oneLossBracketMatches),
+            );
 
         if (twoLossBracketMatches.length > 0)
-            this.renderBracket(container, twoLossBracketMatches, lang.getTwoLossBracketRoundName, 'two_loss_bracket');
+            this.renderBracket(
+                container,
+                twoLossBracketMatches,
+                twoLossRoundName,
+                'two_loss_bracket',
+                undefined,
+                true,
+                finalColumns(twoLossBracketMatches),
+            );
+
+    }
+
+    private renderTripleEliminationConnections(target: HTMLElement): void {
+        for (const stage of this.tripleEliminationStages) {
+            const stageContainer = target.querySelector<HTMLElement>(`.elimination[data-stage-id="${stage.stageId.toString()}"]`);
+            if (!stageContainer)
+                continue;
+
+            dom.renderCrossGroupConnections(stageContainer, this.buildTripleEliminationConnections(stage.matches));
+        }
+    }
+
+    private buildTripleEliminationConnections(matches: MatchWithMetadata[]): CrossGroupConnection[] {
+        const connections: CrossGroupConnection[] = [];
+        const seen = new Set<string>();
+
+        for (const match of matches) {
+            for (const participant of [match.opponent1, match.opponent2]) {
+                if (participant?.id === null || participant?.id === undefined)
+                    continue;
+
+                const previousMatch = this.findPreviousMatch(matches, match, participant.id);
+                if (!previousMatch)
+                    continue;
+
+                const sourceResult = this.getParticipantResult(previousMatch, participant.id);
+                if (previousMatch.group_id !== match.group_id || sourceResult === 'loss')
+                    continue;
+
+                const key = `${previousMatch.id}:${match.id}:${participant.id}`;
+                if (seen.has(key))
+                    continue;
+
+                seen.add(key);
+                connections.push({
+                    sourceMatchId: previousMatch.id,
+                    sourceParticipantId: participant.id,
+                    sourceGroupId: previousMatch.group_id,
+                    targetMatchId: match.id,
+                    targetParticipantId: participant.id,
+                    targetGroupId: match.group_id,
+                    sourceResult,
+                    style: 'solid',
+                });
+            }
+        }
+
+        return connections;
+    }
+
+    private findPreviousMatch(matches: MatchWithMetadata[], currentMatch: MatchWithMetadata, participantId: Id): MatchWithMetadata | undefined {
+        return matches
+            .filter(match => {
+                if (match.id === currentMatch.id || match.round_id >= currentMatch.round_id)
+                    return false;
+
+                return match.opponent1?.id === participantId || match.opponent2?.id === participantId;
+            })
+            .sort((left, right) => {
+                if (left.round_id !== right.round_id)
+                    return Number(right.round_id) - Number(left.round_id);
+
+                return Number(right.id) - Number(left.id);
+            })[0];
+    }
+
+    private getParticipantResult(match: MatchWithMetadata, participantId: Id): 'win' | 'loss' | undefined {
+        if (match.opponent1?.id === participantId && (match.opponent1.result === 'win' || match.opponent1.result === 'loss'))
+            return match.opponent1.result;
+
+        if (match.opponent2?.id === participantId && (match.opponent2.result === 'win' || match.opponent2.result === 'loss'))
+            return match.opponent2.result;
+
+        return undefined;
     }
 
     /**
@@ -411,13 +598,32 @@ export class BracketsViewer {
      * @param bracketType Type of the bracket.
      * @param connectFinal Whether to connect the last match of the bracket to the first match of the final group.
      */
-    private renderBracket(container: HTMLElement, matchesByRound: MatchWithMetadata[][], getRoundName: RoundNameGetter, bracketType: GroupType, connectFinal?: boolean): void {
+    private renderBracket(
+        container: HTMLElement,
+        matchesByRound: MatchWithMetadata[][],
+        getRoundName: RoundNameGetter,
+        bracketType: GroupType,
+        connectFinal?: boolean,
+        allowFirstRoundCompletion = true,
+        roundColumns: (number | undefined)[] = [],
+    ): void {
         const groupId = matchesByRound[0][0].group_id;
         const roundCount = matchesByRound.length;
         const bracketContainer = dom.createBracketContainer(groupId, lang.getBracketName(this.stage, bracketType));
         const roundsContainer = dom.createRoundsContainer();
 
-        const { matches: completedMatches, fromToornament } = completeWithBlankMatches(bracketType, matchesByRound[0], matchesByRound[1]);
+        const finalColumn = Math.max(0, ...roundColumns.map(column => column ?? 0));
+        if (finalColumn) {
+            roundsContainer.classList.add('winner-final-grid');
+            roundsContainer.style.gridTemplateColumns = `repeat(${finalColumn}, var(--match-width))`;
+        }
+
+        const { matches: completedMatches, fromToornament } = completeWithBlankMatches(
+            bracketType,
+            matchesByRound[0],
+            matchesByRound[1],
+            allowFirstRoundCompletion,
+        );
 
         this.alwaysConnectFirstRound = !fromToornament;
 
@@ -432,10 +638,12 @@ export class BracketsViewer {
             }, getRoundName);
 
             const roundContainer = dom.createRoundContainer(roundId, roundName);
-
+            const column = roundColumns[roundIndex];
+            if (column !== undefined)
+                roundContainer.style.gridColumn = `${column}`;
             const roundMatches = fromToornament && roundNumber === 1 ? completedMatches : matchesByRound[roundIndex];
             for (const match of roundMatches) {
-                roundContainer.append(match && this.createBracketMatch({
+                const matchCard = match && this.createBracketMatch({
                     ...match,
                     metadata: {
                         ...match.metadata,
@@ -444,7 +652,11 @@ export class BracketsViewer {
                         matchLocation: bracketType,
                         connectFinal,
                     },
-                }) || this.skipBracketMatch());
+                });
+                if (match && matchCard && roundNumber === roundCount &&
+                    match.id === matchesByRound[roundIndex][matchesByRound[roundIndex].length - 1].id)
+                    matchCard.classList.add('last-bracket-match');
+                roundContainer.append(matchCard || this.skipBracketMatch());
             }
 
             roundsContainer.append(roundContainer);
@@ -568,7 +780,7 @@ export class BracketsViewer {
         const matchLabel = lang.getMatchLabel(match.number, roundNumber, roundCount, matchLocation);
         const originHint = lang.getOriginHint(roundNumber, roundCount, this.skipFirstRound, matchLocation);
 
-        match.metadata.connection = connection;
+        match.metadata.connection = match.metadata.stageType === 'triple_elimination' ? undefined : connection;
         match.metadata.label = matchLabel;
         match.metadata.originHint = originHint;
 

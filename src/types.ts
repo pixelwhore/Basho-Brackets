@@ -1,4 +1,4 @@
-import { Stage, Match, MatchGame, Participant, GroupType, FinalType, StageType, RankingItem, RankingFormula } from 'brackets-model';
+import { Stage, Match, MatchGame, Participant, GroupType, FinalType, StageType, RankingItem, RankingFormula, Id } from 'brackets-model';
 import { CallbackFunction, FormConfiguration } from './form';
 import { InMemoryDatabase } from 'brackets-memory-db';
 import { BracketsViewer } from './main';
@@ -32,6 +32,7 @@ export interface ToggleEvent extends Event {
  */
 export interface MatchWithMetadata extends Match {
     metadata: {
+        tournamentFinal?: boolean;
         // Information known since the beginning
 
         /** Type of the stage this match is in. */
@@ -261,6 +262,20 @@ export type MatchClickCallback = (match: MatchWithMetadata) => void;
 export interface Connection {
     connectPrevious?: ConnectionType,
     connectNext?: ConnectionType,
+}
+
+/**
+ * A cross-group connection between two matches in the same stage.
+ */
+export interface CrossGroupConnection {
+    sourceMatchId: Id,
+    sourceParticipantId: Id,
+    sourceGroupId: Id,
+    targetMatchId: Id,
+    targetParticipantId: Id,
+    targetGroupId: Id,
+    sourceResult?: 'win' | 'loss',
+    style?: 'dashed' | 'solid',
 }
 
 /**

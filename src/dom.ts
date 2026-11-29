@@ -1,5 +1,5 @@
 import { Match, ParticipantResult, FinalType, GroupType, Id, MatchGame, type RankingItem } from 'brackets-model';
-import { Connection, Placement } from './types';
+import { Connection, CrossGroupConnection, Placement } from './types';
 import { isMatchGame, rankingHeader } from './helpers';
 import { t } from './lang';
 
@@ -418,4 +418,558 @@ export function setupConnection(opponentsContainer: HTMLElement, matchContainer:
 
     if (connection.connectNext === 'straight')
         matchContainer.classList.add('straight');
+}
+
+/**
+ * Renders cross-group connections for a triple-elimination stage.
+ *
+ * @param stageContainer The stage container.
+ * @param connections Cross-group connections to draw.
+ */
+export function renderCrossGroupConnections(stageContainer: HTMLElement, connections: CrossGroupConnection[]): void {
+    const existingOverlay = stageContainer.querySelector('.cross-group-overlay');
+    existingOverlay?.remove();
+
+    if (connections.length === 0)
+        return;
+
+    const stageRect = stageContainer.getBoundingClientRect();
+    const width = Math.ceil(stageContainer.scrollWidth || stageRect.width);
+    const height = Math.ceil(stageContainer.scrollHeight || stageRect.height);
+    const matchLayouts = getMatchLayouts(stageContainer);
+
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.classList.add('cross-group-overlay');
+    svg.setAttribute('width', `${width}`);
+    svg.setAttribute('height', `${height}`);
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.setAttribute('aria-hidden', 'true');
+
+    for (const connection of connections) {
+        const sourceLayout = getParticipantLayout(stageContainer, matchLayouts, connection.sourceMatchId, connection.sourceParticipantId, 'source');
+        const targetLayout = getParticipantLayout(stageContainer, matchLayouts, connection.targetMatchId, connection.targetParticipantId, 'target');
+
+        if (!sourceLayout || !targetLayout)
+            continue;
+
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.classList.add('cross-group-connection');
+
+        if (connection.sourceResult === 'loss')
+            path.classList.add('cross-group-connection-loss');
+        else if (connection.sourceResult === 'win')
+            path.classList.add('cross-group-connection-win');
+        else
+            path.classList.add('cross-group-connection-pending');
+
+        const route = getCrossGroupPath(
+            sourceLayout,
+            targetLayout,
+            [...matchLayouts.values()],
+            width,
+            height,
+        );
+        path.classList.add(`cross-group-connection-${route.kind}`);
+        path.setAttribute('d', route.path);
+        svg.append(path);
+    }
+
+    stageContainer.append(svg);
+}
+
+function getCrossGroupPath(
+    sourceLayout: ParticipantLayout,
+    targetLayout: ParticipantLayout,
+    matchLayouts: MatchLayout[],
+    width: number,
+    height: number,
+): { kind: 'straight' | 'short' | 'elbow', path: string } {
+    const sourceAnchor = sourceLayout.anchor;
+    const targetAnchor = targetLayout.anchor;
+    const obstacles = matchLayouts
+        .filter(layout => layout.matchId !== sourceLayout.matchId && layout.matchId !== targetLayout.matchId)
+        .map(layout => inflateRect(layout.matchRect, 12));
+
+    const elbowRoute = getTraditionalElbowPath(sourceLayout, targetLayout, matchLayouts, obstacles);
+    if (elbowRoute)
+        return elbowRoute;
+
+    const route = findOrthogonalRoute(sourceAnchor, targetAnchor, obstacles, width, height);
+    if (route.length <= 2) {
+        const fallbackRoute = buildFallbackElbowRoute(sourceLayout, targetLayout);
+        return {
+            kind: 'elbow',
+            path: buildOrthogonalPath(fallbackRoute),
+        };
+    }
+
+    const kind = route.length <= 4 ? 'short' : 'elbow';
+
+    return {
+        kind: kind === 'short' ? 'short' : 'elbow',
+        path: buildOrthogonalPath(route),
+    };
+}
+
+type Point = {
+    x: number,
+    y: number,
+};
+
+type Rect = {
+    left: number,
+    top: number,
+    right: number,
+    bottom: number,
+};
+
+type MatchLayout = {
+    matchId: Id,
+    matchRect: Rect,
+};
+
+type ParticipantLayout = {
+    matchId: Id,
+    anchor: Point,
+    matchRect: Rect,
+};
+
+function getMatchLayouts(stageContainer: HTMLElement): MatchLayout[] {
+    return Array
+        .from(stageContainer.querySelectorAll<HTMLElement>('.match[data-match-id]'))
+        .map((match): MatchLayout | undefined => {
+            const matchId = match.getAttribute('data-match-id');
+            if (!matchId)
+                return undefined;
+
+            const rect = getRelativeRect(match, stageContainer);
+
+            return {
+                matchId: matchId.toString(),
+                matchRect: rect,
+            } satisfies MatchLayout;
+        })
+        .filter((layout): layout is MatchLayout => layout !== undefined);
+}
+
+function getParticipantLayout(
+    stageContainer: HTMLElement,
+    matchLayouts: MatchLayout[],
+    matchId: Id,
+    participantId: Id,
+    kind: 'source' | 'target',
+): ParticipantLayout | null {
+    const match = stageContainer.querySelector<HTMLElement>(`[data-match-id="${matchId.toString()}"]`);
+    if (!match)
+        return null;
+
+    const participant = match.querySelector<HTMLElement>(`.participant[data-participant-id="${participantId.toString()}"]`);
+    const participantRect = participant ? getRelativeRect(participant, stageContainer) : getRelativeRect(match, stageContainer);
+    const matchLayout = matchLayouts.find(layout => layout.matchId.toString() === matchId.toString());
+    if (!matchLayout)
+        return null;
+
+    return {
+        matchId,
+        anchor: {
+            x: kind === 'source'
+                ? matchLayout.matchRect.right
+                : matchLayout.matchRect.left,
+            y: participantRect.top + (participantRect.bottom - participantRect.top) / 2,
+        },
+        matchRect: matchLayout.matchRect,
+    };
+}
+
+function getRelativeRect(element: HTMLElement, ancestor: HTMLElement): Rect {
+    const left = getRelativeOffset(element, ancestor, 'left');
+    const top = getRelativeOffset(element, ancestor, 'top');
+
+    return {
+        left,
+        top,
+        right: left + element.offsetWidth,
+        bottom: top + element.offsetHeight,
+    };
+}
+
+function getRelativeOffset(
+    element: HTMLElement,
+    ancestor: HTMLElement,
+    axis: 'left' | 'top',
+): number {
+    let current: HTMLElement | null = element;
+    let total = 0;
+
+    while (current && current !== ancestor) {
+        total += axis === 'left' ? current.offsetLeft : current.offsetTop;
+        current = current.offsetParent instanceof HTMLElement ? current.offsetParent : null;
+    }
+
+    return total;
+}
+
+function inflateRect(rect: Rect, padding: number): Rect {
+    return {
+        left: rect.left - padding,
+        top: rect.top - padding,
+        right: rect.right + padding,
+        bottom: rect.bottom + padding,
+    };
+}
+
+function getTraditionalElbowPath(
+    sourceLayout: ParticipantLayout,
+    targetLayout: ParticipantLayout,
+    matchLayouts: MatchLayout[],
+    obstacles: Rect[],
+): { kind: 'short' | 'elbow', path: string } | null {
+    const sourceAnchor = sourceLayout.anchor;
+    const targetAnchor = targetLayout.anchor;
+    const movingRight = targetAnchor.x >= sourceAnchor.x;
+    const candidateXs = buildImmediateGutterLaneCandidates(sourceLayout, movingRight, matchLayouts);
+
+    for (const laneX of candidateXs) {
+        const route = [
+            sourceAnchor,
+            { x: laneX, y: sourceAnchor.y },
+            { x: laneX, y: targetAnchor.y },
+            targetAnchor,
+        ];
+
+        if (isRouteClear(route, obstacles)) {
+            return {
+                kind: Math.abs(targetAnchor.y - sourceAnchor.y) <= 80 ? 'short' : 'elbow',
+                path: buildOrthogonalPath(route),
+            };
+        }
+    }
+
+    return null;
+}
+
+function buildImmediateGutterLaneCandidates(
+    sourceLayout: ParticipantLayout,
+    movingRight: boolean,
+    matchLayouts: MatchLayout[],
+): number[] {
+    const sourceRect = sourceLayout.matchRect;
+    const gutterPadding = 12;
+    const fallbackWidth = 48;
+
+    if (movingRight) {
+        const nextMatchLeft = matchLayouts
+            .filter(layout => layout.matchId !== sourceLayout.matchId && layout.matchRect.left >= sourceRect.right)
+            .map(layout => layout.matchRect.left)
+            .sort((left, right) => left - right)[0];
+
+        const minX = sourceRect.right + gutterPadding;
+        const maxX = nextMatchLeft !== undefined
+            ? Math.max(minX, nextMatchLeft - gutterPadding)
+            : minX + fallbackWidth;
+
+        return buildCandidateBand(minX, maxX);
+    }
+
+    const previousMatchRight = matchLayouts
+        .filter(layout => layout.matchId !== sourceLayout.matchId && layout.matchRect.right <= sourceRect.left)
+        .map(layout => layout.matchRect.right)
+        .sort((left, right) => right - left)[0];
+
+    const maxX = sourceRect.left - gutterPadding;
+    const minX = previousMatchRight !== undefined
+        ? Math.min(maxX, previousMatchRight + gutterPadding)
+        : maxX - fallbackWidth;
+
+    return buildCandidateBand(minX, maxX).sort((left, right) => right - left);
+}
+
+function buildCandidateBand(minX: number, maxX: number): number[] {
+    const start = Math.min(minX, maxX);
+    const end = Math.max(minX, maxX);
+    const midpoint = (start + end) / 2;
+
+    return uniqueSorted([start, midpoint, end])
+        .sort((left, right) => Math.abs(left - midpoint) - Math.abs(right - midpoint));
+}
+
+function buildFallbackElbowRoute(sourceLayout: ParticipantLayout, targetLayout: ParticipantLayout): Point[] {
+    const sourceAnchor = sourceLayout.anchor;
+    const targetAnchor = targetLayout.anchor;
+    const movingRight = targetAnchor.x >= sourceAnchor.x;
+    const gap = Math.abs(targetAnchor.x - sourceAnchor.x);
+    const offset = Math.max(24, Math.min(gap / 3, 80));
+    const laneX = movingRight ? sourceAnchor.x + offset : sourceAnchor.x - offset;
+
+    return [
+        sourceAnchor,
+        { x: laneX, y: sourceAnchor.y },
+        { x: laneX, y: targetAnchor.y },
+        targetAnchor,
+    ];
+}
+
+function buildVerticalLaneCandidates(minX: number, maxX: number, obstacles: Rect[]): number[] {
+    if (maxX <= minX)
+        return [minX];
+
+    const blocking = obstacles
+        .filter(rect => rect.right > minX && rect.left < maxX)
+        .sort((left, right) => left.left - right.left);
+
+    const candidates = [minX, maxX];
+    let cursor = minX;
+
+    for (const rect of blocking) {
+        if (rect.left > cursor)
+            candidates.push((cursor + rect.left) / 2);
+
+        cursor = Math.max(cursor, rect.right);
+    }
+
+    if (cursor < maxX)
+        candidates.push((cursor + maxX) / 2);
+
+    candidates.push((minX + maxX) / 2);
+
+    return uniqueSorted(candidates)
+        .filter(value => value >= minX && value <= maxX)
+        .sort((left, right) => Math.abs(left - (minX + maxX) / 2) - Math.abs(right - (minX + maxX) / 2));
+}
+
+function isPointInsideRect(point: Point, rect: Rect): boolean {
+    return point.x > rect.left && point.x < rect.right && point.y > rect.top && point.y < rect.bottom;
+}
+
+function isRouteClear(points: Point[], obstacles: Rect[]): boolean {
+    for (let index = 0; index < points.length - 1; index++) {
+        if (!isSegmentClear(points[index], points[index + 1], obstacles))
+            return false;
+    }
+
+    return true;
+}
+
+function isHorizontalSegmentClear(source: Point, target: Point, obstacles: Rect[]): boolean {
+    if (Math.abs(source.y - target.y) > 0.5)
+        return false;
+
+    return isSegmentClear(source, target, obstacles);
+}
+
+function isSegmentClear(source: Point, target: Point, obstacles: Rect[]): boolean {
+    if (source.x !== target.x && source.y !== target.y)
+        return false;
+
+    return obstacles.every(rect => !segmentIntersectsRect(source, target, rect));
+}
+
+function segmentIntersectsRect(source: Point, target: Point, rect: Rect): boolean {
+    if (source.x === target.x) {
+        const x = source.x;
+        const top = Math.min(source.y, target.y);
+        const bottom = Math.max(source.y, target.y);
+
+        return x > rect.left && x < rect.right && top < rect.bottom && bottom > rect.top;
+    }
+
+    const y = source.y;
+    const left = Math.min(source.x, target.x);
+    const right = Math.max(source.x, target.x);
+
+    return y > rect.top && y < rect.bottom && left < rect.right && right > rect.left;
+}
+
+function findOrthogonalRoute(
+    source: Point,
+    target: Point,
+    obstacles: Rect[],
+    width: number,
+    height: number,
+): Point[] {
+    const candidatesX = uniqueSorted([
+        8,
+        Math.max(8, width - 8),
+        source.x,
+        target.x,
+        ...obstacles.flatMap(rect => [rect.left, rect.right]),
+    ]);
+    const candidatesY = uniqueSorted([
+        8,
+        Math.max(8, height - 8),
+        source.y,
+        target.y,
+        ...obstacles.flatMap(rect => [rect.top, rect.bottom]),
+    ]);
+
+    const nodeKeys = new Set<string>();
+    const points = new Map<string, Point>();
+
+    for (const x of candidatesX) {
+        for (const y of candidatesY) {
+            const point = { x, y };
+            const key = pointKey(point);
+            if ((x === source.x && y === source.y) || (x === target.x && y === target.y) || !obstacles.some(rect => isPointInsideRect(point, rect))) {
+                nodeKeys.add(key);
+                points.set(key, point);
+            }
+        }
+    }
+
+    const adjacency = new Map<string, Array<{ key: string, cost: number, direction: Direction }>>();
+    const pointsByY = new Map<number, Point[]>();
+    const pointsByX = new Map<number, Point[]>();
+
+    for (const point of points.values()) {
+        const row = pointsByY.get(point.y) ?? [];
+        row.push(point);
+        pointsByY.set(point.y, row);
+
+        const column = pointsByX.get(point.x) ?? [];
+        column.push(point);
+        pointsByX.set(point.x, column);
+    }
+
+    for (const row of pointsByY.values()) {
+        row.sort((left, right) => left.x - right.x);
+        for (let index = 0; index < row.length - 1; index++)
+            connectPoints(row[index], row[index + 1], 'horizontal', obstacles, adjacency);
+    }
+
+    for (const column of pointsByX.values()) {
+        column.sort((top, bottom) => top.y - bottom.y);
+        for (let index = 0; index < column.length - 1; index++)
+            connectPoints(column[index], column[index + 1], 'vertical', obstacles, adjacency);
+    }
+
+    return dijkstra(source, target, points, adjacency);
+}
+
+type Direction = 'start' | 'left' | 'right' | 'up' | 'down';
+
+function connectPoints(
+    source: Point,
+    target: Point,
+    orientation: 'horizontal' | 'vertical',
+    obstacles: Rect[],
+    adjacency: Map<string, Array<{ key: string, cost: number, direction: Direction }>>,
+): void {
+    if (!isSegmentClear(source, target, obstacles))
+        return;
+
+    const sourceKey = pointKey(source);
+    const targetKey = pointKey(target);
+    const cost = Math.abs(target.x - source.x) + Math.abs(target.y - source.y);
+    const forwardDirection: Direction = orientation === 'horizontal'
+        ? (target.x > source.x ? 'right' : 'left')
+        : (target.y > source.y ? 'down' : 'up');
+    const backwardDirection: Direction = orientation === 'horizontal'
+        ? (target.x > source.x ? 'left' : 'right')
+        : (target.y > source.y ? 'up' : 'down');
+
+    const sourceNeighbors = adjacency.get(sourceKey) ?? [];
+    sourceNeighbors.push({ key: targetKey, cost, direction: forwardDirection });
+    adjacency.set(sourceKey, sourceNeighbors);
+
+    const targetNeighbors = adjacency.get(targetKey) ?? [];
+    targetNeighbors.push({ key: sourceKey, cost, direction: backwardDirection });
+    adjacency.set(targetKey, targetNeighbors);
+}
+
+function dijkstra(
+    source: Point,
+    target: Point,
+    points: Map<string, Point>,
+    adjacency: Map<string, Array<{ key: string, cost: number, direction: Direction }>>,
+): Point[] {
+    type State = {
+        key: string,
+        direction: Direction,
+        cost: number,
+        path: string[],
+    };
+
+    const startKey = pointKey(source);
+    const targetKey = pointKey(target);
+    const queue: State[] = [{ key: startKey, direction: 'start', cost: 0, path: [startKey] }];
+    const best = new Map<string, number>([[`${startKey}|start`, 0]]);
+
+    while (queue.length > 0) {
+        queue.sort((left, right) => left.cost - right.cost);
+        const current = queue.shift();
+        if (!current)
+            break;
+
+        if (current.key === targetKey)
+            return simplifyPath(current.path.map(key => points.get(key)!).filter(Boolean));
+
+        for (const neighbor of adjacency.get(current.key) ?? []) {
+            const turnPenalty = current.direction !== 'start' && current.direction !== neighbor.direction ? 90 : 0;
+            const nextCost = current.cost + neighbor.cost + turnPenalty;
+            const stateKey = `${neighbor.key}|${neighbor.direction}`;
+
+            if (nextCost >= (best.get(stateKey) ?? Number.POSITIVE_INFINITY))
+                continue;
+
+            best.set(stateKey, nextCost);
+            queue.push({
+                key: neighbor.key,
+                direction: neighbor.direction,
+                cost: nextCost,
+                path: [...current.path, neighbor.key],
+            });
+        }
+    }
+
+    return [];
+}
+
+function simplifyPath(points: Point[]): Point[] {
+    if (points.length <= 2)
+        return points;
+
+    const simplified = [points[0]];
+
+    for (let index = 1; index < points.length - 1; index++) {
+        const previous = simplified[simplified.length - 1];
+        const current = points[index];
+        const next = points[index + 1];
+
+        const sameHorizontal = previous.y === current.y && current.y === next.y;
+        const sameVertical = previous.x === current.x && current.x === next.x;
+
+        if (!sameHorizontal && !sameVertical)
+            simplified.push(current);
+    }
+
+    simplified.push(points[points.length - 1]);
+    return simplified;
+}
+
+function buildPath(points: Point[]): string {
+    return points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
+}
+
+function buildOrthogonalPath(points: Point[]): string {
+    return points.map((point, index, allPoints) => {
+        if (index === 0)
+            return `M ${point.x} ${point.y}`;
+
+        const previous = allPoints[index - 1];
+        if (previous.x === point.x)
+            return `V ${point.y}`;
+
+        if (previous.y === point.y)
+            return `H ${point.x}`;
+
+        return `L ${point.x} ${point.y}`;
+    }).join(' ');
+}
+
+function pointKey(point: Point): string {
+    return `${point.x},${point.y}`;
+}
+
+function uniqueSorted(values: number[]): number[] {
+    return Array.from(new Set(values.map(value => Math.round(value * 100) / 100))).sort((left, right) => left - right);
 }
