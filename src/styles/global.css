@@ -497,3 +497,7 @@ label {
     flex-direction: column;
   }
 }
+.viewer-shell.brackets-viewer .bracket > .rounds > .round:last-child > .match[data-match-id]:last-child > .opponents,
+.viewer-shell.brackets-viewer .match.last-bracket-match > .opponents {
+  border: 3px solid #b8860b;
+}

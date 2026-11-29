@@ -1,0 +1,12 @@
+[submodule "forks/brackets-manager"]
+	path = forks/brackets-manager
+	url = https://github.com/pixelwhore/Basho-Brackets.git
+	branch = deps/brackets-manager
+[submodule "forks/brackets-model"]
+	path = forks/brackets-model
+	url = https://github.com/pixelwhore/Basho-Brackets.git
+	branch = deps/brackets-model
+[submodule "forks/brackets-viewer"]
+	path = forks/brackets-viewer
+	url = https://github.com/pixelwhore/Basho-Brackets.git
+	branch = deps/brackets-viewer

@@ -104,6 +104,8 @@ async function getManagedBracketView(bracket: ManagedBracketState): Promise<Brac
       : getCurrentManagedGroups(groups);
   const currentRoundIds = currentGroups.flatMap((group) => group.rounds.map((round) => round.id));
   const isComplete = stageData.match.every((match) => match.status >= Status.Completed);
+  const needsRegeneration = stageType === "triple_elimination" &&
+    hasOldWinnerBracketPairings(stageData.group, stageData.round, stageData.match);
   const livePlacements = buildManagedLivePlacements(
     stageData.match,
     stageData.participant,
@@ -115,7 +117,9 @@ async function getManagedBracketView(bracket: ManagedBracketState): Promise<Brac
 
   return {
     isReady: true,
-    message: isComplete
+    message: needsRegeneration
+      ? "This saved bracket uses older winner-bracket pairings. Regenerate it to apply the corrected paths; recorded results will be cleared."
+      : isComplete
       ? "The bracket is complete. Final placements are shown below."
       : stageType === "triple_elimination"
         ? "Record each match winner to advance wrestlers through the winner, one-loss, and two-loss brackets."
@@ -126,6 +130,7 @@ async function getManagedBracketView(bracket: ManagedBracketState): Promise<Brac
     currentRoundIds,
     placements,
     isComplete,
+    needsRegeneration,
     viewerData: {
       stages: stageData.stage,
       matches: stageData.match,
@@ -133,6 +138,37 @@ async function getManagedBracketView(bracket: ManagedBracketState): Promise<Brac
       participants: stageData.participant
     }
   };
+}
+
+function hasOldWinnerBracketPairings(groups: Group[], rounds: Round[], matches: Match[]): boolean {
+  const winnerGroup = groups.find((group) => group.number === 1);
+  if (!winnerGroup) return false;
+
+  const winnerRounds = rounds
+    .filter((round) => round.group_id === winnerGroup.id)
+    .sort((left, right) => left.number - right.number);
+  if (winnerRounds.length < 2) return false;
+
+  const firstMatches = matches
+    .filter((match) => match.round_id === winnerRounds[0].id)
+    .sort((left, right) => left.number - right.number);
+  const secondMatches = matches
+    .filter((match) => match.round_id === winnerRounds[1].id)
+    .sort((left, right) => left.number - right.number);
+  if (firstMatches.length !== secondMatches.length * 2) return false;
+
+  const winnerId = (match: Match): Id | null => {
+    if (match.opponent1?.result === "win") return match.opponent1.id;
+    if (match.opponent2?.result === "win") return match.opponent2.id;
+    return match.opponent1?.id ?? match.opponent2?.id ?? null;
+  };
+
+  return secondMatches.some((match, index) => {
+    const expected = [winnerId(firstMatches[index * 2]), winnerId(firstMatches[index * 2 + 1])];
+    const actual = [match.opponent1?.id ?? null, match.opponent2?.id ?? null];
+    return expected.every((id) => id !== null) &&
+      expected.sort().join(":") !== actual.sort().join(":");
+  });
 }
 
 async function reportManagedWinner(
@@ -350,8 +386,10 @@ function getGroupLabel(stageType: string, groupNumber: number) {
     if (groupNumber === 2) {
       return "One-loss bracket";
     }
-
-    return "Two-loss bracket";
+    if (groupNumber === 3) {
+      return "Two-loss bracket";
+    }
+    return "One-loss bracket";
   }
 
   if (groupNumber === 2) {

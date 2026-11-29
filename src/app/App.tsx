@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Database } from "brackets-manager";
 import type { Id } from "brackets-model";
 import { AppHeader } from "../components/AppHeader";
@@ -41,12 +41,9 @@ function buildErrorBracketView(message: string): BracketView {
 }
 
 export function App() {
-  const isPresentationMode = useMemo(
-    () =>
-      typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("presentation") === "1",
-    []
-  );
+  const isPresentationMode =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("presentation") === "1";
 
   const [tournament, setTournament] = useState<Tournament>(() => loadStoredTournament() ?? createEmptyTournament());
   const [status, setStatus] = useState(
@@ -86,12 +83,12 @@ export function App() {
       return;
     }
 
-    window.localStorage.setItem(TOURNAMENT_STATE_KEY, JSON.stringify(tournament));
-    setSaveFileName((current) => (current ? current : buildSuggestedFileName(tournament)));
-
     if (isPresentationMode) {
       return;
     }
+
+    window.localStorage.setItem(TOURNAMENT_STATE_KEY, JSON.stringify(tournament));
+    setSaveFileName((current) => (current ? current : buildSuggestedFileName(tournament)));
 
     if (!supportsBroadcastChannel) {
       return;

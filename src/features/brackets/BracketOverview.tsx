@@ -34,6 +34,20 @@ export function BracketOverview({
         {tournament.division ? ` Division: ${tournament.division}.` : ""}
       </p>
 
+      {view.needsRegeneration ? (
+        <button
+          type="button"
+          className="button button-secondary"
+          onClick={() => {
+            if (window.confirm("Regenerate this bracket with corrected pairings? This will clear its recorded match results.")) {
+              onGenerate();
+            }
+          }}
+        >
+          Regenerate Bracket
+        </button>
+      ) : null}
+
       {!view.isReady ? (
         <div className="empty-bracket">
           <button

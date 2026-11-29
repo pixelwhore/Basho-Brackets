@@ -92,5 +92,6 @@ export type BracketView = {
   currentRoundIds: Id[];
   placements: PlacementView[];
   isComplete: boolean;
+  needsRegeneration?: boolean;
   viewerData: ViewerData | null;
 };

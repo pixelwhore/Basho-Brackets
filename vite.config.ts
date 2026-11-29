@@ -16,6 +16,9 @@ export default defineConfig({
       "brackets-model": path.resolve(__dirname, "forks/brackets-model/src/index.ts")
     }
   },
+  optimizeDeps: {
+    entries: ["index.html"]
+  },
   server: {
     port: 1420,
     strictPort: true

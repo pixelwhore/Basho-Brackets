@@ -29,11 +29,10 @@ export function PresentationScreen({ tournament, view }: PresentationScreenProps
       {!isBracketOnly ? (
         <header className="presentation-header">
           <div>
-            <p className="eyebrow">Basho Brackets Presentation</p>
-            <h1>{tournament.name || "Current Tournament"}</h1>
-            <p className="supporting-text">
-              {[tournament.date, tournament.location, tournament.division].filter(Boolean).join(" • ")}
-            </p>
+            <p className="eyebrow">{tournament.name || "Current Tournament"}</p>
+            <h1>
+              {[tournament.date, tournament.location].filter(Boolean).join(" • ") || "Date & Location"}
+            </h1>
           </div>
 
           <div className="inline-actions">
