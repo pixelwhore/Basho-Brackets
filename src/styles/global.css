@@ -20,7 +20,8 @@ body {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
 }
 
@@ -28,12 +29,20 @@ button {
   cursor: pointer;
 }
 
-input {
+input,
+select {
   width: 100%;
   border: 1px solid #d7c8b6;
   border-radius: 10px;
   padding: 0.7rem 0.85rem;
   background: #fffdf9;
+  color: inherit;
+}
+
+select {
+  min-height: calc(1.5em + 1.4rem + 2px);
+  padding-inline-end: 1.75rem;
+  cursor: pointer;
 }
 
 label {
@@ -331,7 +340,9 @@ label {
 }
 
 .viewer-shell-frame {
-  overflow: auto;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
   min-height: 20rem;
   padding: 1rem;
   border-radius: 18px;
@@ -341,11 +352,6 @@ label {
 
 .viewer-shell {
   width: max-content;
-  min-width: 100%;
-}
-
-.viewer-shell-fit {
-  min-width: 0;
 }
 
 @media (max-width: 900px) {
@@ -370,7 +376,6 @@ label {
 }
 
 .viewer-shell-presentation {
-  overflow: hidden;
   min-height: calc(100vh - 12rem);
   padding: 0.5rem;
 }
@@ -500,4 +505,71 @@ label {
 .viewer-shell.brackets-viewer .bracket > .rounds > .round:last-child > .match[data-match-id]:last-child > .opponents,
 .viewer-shell.brackets-viewer .match.last-bracket-match > .opponents {
   border: 3px solid #b8860b;
+}
+
+.workspace-nav,
+.workspace-content {
+  margin-top: 1rem;
+}
+
+.workspace-nav,
+.ready-bout {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.workspace-content {
+  display: grid;
+  gap: 1rem;
+}
+
+.workspace-content > .button {
+  justify-self: start;
+}
+
+.workspace-content > .panel {
+  min-width: 0;
+}
+
+.roster-row {
+  grid-template-columns: auto minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr) auto;
+}
+
+.roster-row .inline-actions {
+  flex-direction: row;
+  flex-wrap: nowrap;
+}
+
+.roster-row .inline-actions .button {
+  padding: 0.35rem 0.6rem;
+}
+
+.roster-import summary {
+  cursor: pointer;
+  padding: 0.45rem;
+}
+
+.ready-group {
+  display: grid;
+  gap: 0.4rem;
+  margin-block: 0.75rem;
+}
+
+.ready-group h4 {
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .roster-row {
+    grid-template-columns: 1fr;
+  }
+
+  .roster-row.row-header {
+    display: none;
+  }
+
+  .ready-bout {
+    flex-wrap: wrap;
+  }
 }

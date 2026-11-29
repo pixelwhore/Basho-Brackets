@@ -8,7 +8,6 @@ import { createEmptyTournament } from "../domain/tournament";
 import type { BracketState, BracketView, Competitor, Tournament } from "../domain/types";
 import { BracketOverview } from "../features/brackets/BracketOverview";
 import { CompetitorEditor } from "../features/competitors/CompetitorEditor";
-import { SeedList } from "../features/competitors/SeedList";
 import { StandingsPanel } from "../features/standings/StandingsPanel";
 import { TournamentDetailsForm } from "../features/tournaments/TournamentDetailsForm";
 import { bracketEngine } from "../lib/bracketEngine";
@@ -46,6 +45,7 @@ export function App() {
     new URLSearchParams(window.location.search).get("presentation") === "1";
 
   const [tournament, setTournament] = useState<Tournament>(() => loadStoredTournament() ?? createEmptyTournament());
+  const [screen, setScreen] = useState<"Setup" | "Run" | "Standings">(() => tournament.bracket ? "Run" : "Setup");
   const [status, setStatus] = useState(
     isPresentationMode ? "Presentation view is ready." : "Ready to create a basho."
   );
@@ -124,6 +124,7 @@ export function App() {
 
   function updateTournament(next: Tournament) {
     setTournament(next);
+    if (!next.bracket) setScreen("Setup");
   }
 
   function resetBracket(reason?: string) {
@@ -327,6 +328,7 @@ export function App() {
 
     updateTournament(hydrated);
     setSaveFileName(buildSuggestedFileName(hydrated));
+    setScreen(hydrated.bracket ? "Run" : "Setup");
     setStatus(`Opened ${opened.name || "untitled tournament"}.`);
   }
 
@@ -341,6 +343,7 @@ export function App() {
       const nextView = await bracketEngine.getView(next);
       setBracketView(nextView);
       updateTournament(next);
+      setScreen("Run");
       setStatus(`${getBracketFormatLabel(tournament)} bracket generated. BYEs were placed automatically where needed.`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to generate bracket.";
@@ -355,6 +358,7 @@ export function App() {
       const nextView = await bracketEngine.getView(next);
       setBracketView(nextView);
       updateTournament(next);
+      if (nextView.isComplete) setScreen("Standings");
       setStatus("Match result saved and bracket advanced.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to save match result.";
@@ -410,31 +414,40 @@ export function App() {
           status={status}
         />
 
-        <main className="app-grid">
-          <section className="panel">
-            <TournamentDetailsForm tournament={tournament} onChange={updateDetails} />
-          </section>
-
-          <section className="panel">
-          <CompetitorEditor
-            competitors={tournament.competitors}
-            onAdd={addCompetitor}
-            onChange={updateCompetitor}
-            onImport={importCompetitors}
-            onDownloadTemplate={downloadCompetitorTemplate}
-            onRemove={removeCompetitor}
-          />
-        </section>
-
-          <section className="panel">
-            <SeedList
-              competitors={tournament.competitors}
-              onAutoSeed={autoSeed}
-              onMove={moveCompetitor}
-            />
-          </section>
-
-          <section className="panel panel-wide">
+        <nav className="workspace-nav" aria-label="Tournament screens">
+          {(["Setup", "Run", "Standings"] as const).map((tab) => (
+            <button key={tab} type="button"
+              className={screen === tab ? "button" : "button button-secondary"}
+              aria-current={screen === tab ? "page" : undefined}
+              disabled={tab !== "Setup" && !tournament.bracket}
+              onClick={() => setScreen(tab)}>
+              {tab}
+            </button>
+          ))}
+        </nav>
+        <main className="workspace-content">
+          {screen === "Setup" && <>
+            <section className="panel">
+              <TournamentDetailsForm tournament={tournament} onChange={updateDetails} />
+            </section>
+            <section className="panel">
+              <CompetitorEditor
+                competitors={tournament.competitors}
+                onAdd={addCompetitor}
+                onChange={updateCompetitor}
+                onImport={importCompetitors}
+                onDownloadTemplate={downloadCompetitorTemplate}
+                onRemove={removeCompetitor}
+                onAutoSeed={autoSeed}
+                onMove={moveCompetitor}
+              />
+            </section>
+            {!tournament.bracket && <button type="button" className="button"
+              disabled={tournament.competitors.length < 2} onClick={generateBracket}>
+              Generate Bracket
+            </button>}
+          </>}
+          {screen === "Run" && <section className="panel">
             <BracketOverview
               tournament={tournament}
               view={bracketView}
@@ -442,11 +455,10 @@ export function App() {
               onOpenPresentation={openPresentationView}
               onReportWinner={reportMatchWinner}
             />
-          </section>
-
-          <section className="panel">
+          </section>}
+          {screen === "Standings" && <section className="panel">
             <StandingsPanel placements={bracketView.placements} />
-          </section>
+          </section>}
         </main>
       </div>
 

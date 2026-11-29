@@ -29,10 +29,10 @@ export function PresentationScreen({ tournament, view }: PresentationScreenProps
       {!isBracketOnly ? (
         <header className="presentation-header">
           <div>
-            <p className="eyebrow">{tournament.name || "Current Tournament"}</p>
-            <h1>
-              {[tournament.date, tournament.location].filter(Boolean).join(" • ") || "Date & Location"}
-            </h1>
+            <h1>{tournament.name || "Current Tournament"}</h1>
+            {(tournament.date || tournament.location) && (
+              <p>{[tournament.date, tournament.location].filter(Boolean).join(" • ")}</p>
+            )}
           </div>
 
           <div className="inline-actions">
@@ -65,7 +65,6 @@ export function PresentationScreen({ tournament, view }: PresentationScreenProps
                 data={view.viewerData}
                 className={isBracketOnly ? "viewer-shell-presentation viewer-shell-presentation-full" : "viewer-shell-presentation"}
                 currentRoundIds={view.currentRoundIds}
-                fitToContainer
               />
             ) : (
               <section className="presentation-empty">

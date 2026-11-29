@@ -7,16 +7,13 @@ type BracketViewerCanvasProps = {
   data: ViewerData | null;
   className?: string;
   currentRoundIds?: Id[];
-  fitToContainer?: boolean;
 };
 
 export function BracketViewerCanvas({
   data,
   className,
-  currentRoundIds = [],
-  fitToContainer = false
+  currentRoundIds = []
 }: BracketViewerCanvasProps) {
-  const outerRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
   const containerIdRef = useRef(`bracket-viewer-${crypto.randomUUID()}`);
 
@@ -74,77 +71,9 @@ export function BracketViewerCanvas({
     }
   }, [currentRoundIds, data]);
 
-  useEffect(() => {
-    if (!fitToContainer || !outerRef.current || !innerRef.current) {
-      if (innerRef.current) {
-        innerRef.current.style.transform = "";
-        innerRef.current.style.transformOrigin = "";
-        innerRef.current.style.margin = "";
-        innerRef.current.style.width = "";
-        innerRef.current.style.height = "";
-      }
-
-      return;
-    }
-
-    const outer = outerRef.current;
-    const inner = innerRef.current;
-    let frameId = 0;
-
-    const updateScale = () => {
-      // Reset first so we measure the bracket at its natural size.
-      inner.style.transform = "scale(1)";
-      inner.style.transformOrigin = "top left";
-
-      const contentWidth = inner.scrollWidth;
-      const contentHeight = inner.scrollHeight;
-      const availableWidth = outer.clientWidth - 8;
-      const availableHeight = outer.clientHeight - 8;
-
-      if (!contentWidth || !contentHeight || !availableWidth || !availableHeight) {
-        return;
-      }
-
-      const scale = Math.min(availableWidth / contentWidth, availableHeight / contentHeight);
-      const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
-
-      inner.style.transform = `scale(${safeScale})`;
-      inner.style.transformOrigin = "top left";
-      inner.style.width = `${contentWidth}px`;
-      inner.style.height = `${contentHeight}px`;
-      inner.style.margin = safeScale < 1 ? "0 auto" : "0";
-    };
-
-    const scheduleUpdateScale = () => {
-      if (frameId) {
-        window.cancelAnimationFrame(frameId);
-      }
-
-      frameId = window.requestAnimationFrame(() => {
-        frameId = 0;
-        updateScale();
-      });
-    };
-
-    const timeoutId = window.setTimeout(scheduleUpdateScale, 0);
-    window.addEventListener("resize", scheduleUpdateScale);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-      window.removeEventListener("resize", scheduleUpdateScale);
-      if (frameId) {
-        window.cancelAnimationFrame(frameId);
-      }
-    };
-  }, [data, fitToContainer]);
-
   return (
-    <div className={className ? `viewer-shell-frame ${className}` : "viewer-shell-frame"} ref={outerRef}>
-      <div
-        className={fitToContainer ? "viewer-shell viewer-shell-fit brackets-viewer" : "viewer-shell brackets-viewer"}
-        id={containerIdRef.current}
-        ref={innerRef}
-      />
+    <div className={className ? `viewer-shell-frame ${className}` : "viewer-shell-frame"}>
+      <div className="viewer-shell brackets-viewer" id={containerIdRef.current} ref={innerRef} />
     </div>
   );
 }
